@@ -1,0 +1,18 @@
+[package]
+name = "toril-tui"
+version = "0.1.0"
+description = "Toril-TUI — a terminal front-end for the Toril markdown editor"
+edition = "2024"
+
+[[bin]]
+name = "toril-tui"
+path = "src/main.rs"
+
+[dependencies]
+dirs = "6.0.0"
+edtui = "0.11.3"
+fsatomic = { path = "../crates/fsatomic" }
+ratatui = "0.30.2"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.150"
+vaultscan = { path = "../crates/vaultscan" }
