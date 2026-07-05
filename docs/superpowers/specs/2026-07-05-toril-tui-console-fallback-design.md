@@ -78,13 +78,25 @@ benefit of one build graph and direct `path` deps on the shared crates.
 | `imgasset` | — | N/A in a terminal, skipped |
 
 ### 3.3 New dependencies (all vetted healthy per §2)
-- **ratatui** — the de-facto Rust TUI framework.
-- **crossterm** — ratatui's terminal backend (input, raw mode, alt-screen).
-- **tui-textarea** — maintained editor widget: cursor, selection, undo/redo, wrap.
-- **termimad** — maintained markdown→terminal renderer (the preview pane).
+- **ratatui** (0.30.x) — the de-facto Rust TUI framework.
+- **crossterm** — ratatui's terminal backend (input, raw mode, alt-screen), used
+  via `ratatui::crossterm` (not a separate dep).
+- **edtui** (≥ 0.11) — maintained editor widget for the ratatui **0.30** ecosystem
+  (`ratatui-core`/`ratatui-widgets`). Used in **emacs (modeless) mode** for
+  friction-free, no-modes editing. *(Chosen over `tui-textarea`, which pins
+  ratatui 0.29 and is ~21 months stale — a §2 health decision. edtui is
+  vim-capable but we always construct `EditorEventHandler::emacs_mode()`.)*
 - **dirs** — resolve a per-user config dir for TUI state.
+- *Preview:* a small **in-crate** markdown→`ratatui::Text` renderer (not
+  `termimad`, which renders to stdout and doesn't compose with ratatui's buffer).
 - *(Phase 3 only)* **ammonia** — maintained Rust HTML sanitizer, to satisfy §3.3
   before writing exported HTML.
+
+> **Byte-exact note (edtui):** load via `edtui::Lines::from(content)`, read back
+> via `String::from(state.lines.clone())`. edtui splits with `str::lines()` and
+> re-appends an empty row on a trailing `\n`, so LF content round-trips
+> byte-for-byte (§3.2). CRLF is normalized to LF (acceptable for `.md`, as the
+> desktop app also normalizes).
 
 Each must be confirmed non-deprecated with recent releases at add time (§2).
 
@@ -99,8 +111,8 @@ Each must be confirmed non-deprecated with recent releases at add time (§2).
 | `main.rs` | entry; parse optional launch path; init + **panic-safe** terminal restore; run loop | — |
 | `app.rs` | `App` state (vault root, tree, open buffer(s), focus/mode, dirty) + event dispatch (orchestrator) | state transitions |
 | `vault.rs` | the **one** bridge to the shared crates (open / save / scan / trash / export) | thin, mockable |
-| `editor.rs` | wraps `tui-textarea`: load, `to_string()`, dirty flag, markdown syntax-highlight spans | highlight-span computation |
-| `preview.rs` | render current buffer via `termimad`; scroll; throttle | — |
+| `editor.rs` | wraps `edtui` (emacs mode): load, text via `String::from(lines)`, dirty flag | highlight-span computation |
+| `preview.rs` | render current buffer via the in-crate markdown renderer; throttle | — |
 | `tree.rs` | sidebar over `vaultscan::FileNode`; flatten/select/open | flatten + selection |
 | `search.rs` | in-document find (offsets), next/prev | find offsets (port the desktop `findInText` idea) |
 | `keymap.rs` | **central keybinding → action registry (one place)** | key→action resolution |
@@ -119,8 +131,8 @@ so "add an action" is a one-entry change. New code follows CLAUDE.md §14.
 ### 5.1 Layout (ratatui)
 ```
 ┌───────────┬────────────────────────────┬──────────────────┐
-│  tree     │  editor (tui-textarea)     │  preview         │
-│ (Ctrl-\)  │  syntax-highlighted source │  (termimad,      │
+│  tree     │  editor (edtui, modeless)  │  preview         │
+│ (Ctrl-\)  │  syntax-highlighted source │  (rendered,      │
 │           │                            │   Ctrl-Shift-\)  │
 ├───────────┴────────────────────────────┴──────────────────┤
 │ status: 342 words · 1.9k chars · ~2 min · Ln 12, Col 4    │
@@ -141,7 +153,7 @@ present. Modals overlay: Find bar, open prompt, confirm dialogs.
 | Ctrl-E | Export (RTF in Phase 2; HTML in Phase 3) |
 | Ctrl-Q | Quit (dirty-guarded) |
 | Esc | Close modal / cancel |
-| (text editing) | arrows, home/end, pgup/pgdn, undo/redo — from `tui-textarea` |
+| (text editing) | arrows, home/end, pgup/pgdn, undo/redo — from `edtui` |
 | (Phase 2) F4 or Ctrl-G | Hand current buffer to `$EDITOR`, re-import on return |
 
 *(`$EDITOR` handoff uses a non-Ctrl-E key to avoid clashing with Export.)*
@@ -157,13 +169,13 @@ click a tree entry to open).
 ## 6. Data flow
 
 - **Open folder:** `vaultscan::scan(root)` → tree. Persist `root` to config.
-- **Open file:** `fsatomic::read_to_string(path)` → load into `tui-textarea`; mark
+- **Open file:** `fsatomic::read_to_string(path)` → load into the `edtui` buffer; mark
   clean; record path + format.
-- **Edit:** keystroke → `tui-textarea` updates buffer → mark dirty → status bar +
+- **Edit:** keystroke → `edtui` updates buffer → mark dirty → status bar +
   (throttled) preview refresh.
 - **Save:** serialize buffer to `String` (it *is* the markdown, verbatim) →
   `fsatomic::atomic_write(path, bytes)` → mark clean. Byte-exact.
-- **Preview:** on change (throttled ~100 ms) render buffer via `termimad` into the
+- **Preview:** on change (throttled ~100 ms) render buffer via the in-crate renderer into the
   preview pane. Read-only; never feeds back into the buffer.
 - **Delete (Phase 2):** confirm → `trashbin::move_to_trash(root, path)`; a trash
   view lists entries and calls `trashbin::restore`.
@@ -179,7 +191,7 @@ click a tree entry to open).
    markdown; save writes it byte-for-byte; no WYSIWYG conversion, so no diverging
    representation and no normalization. The preview is a one-way view.
 3. **Untrusted files (§3.3):** a terminal has no DOM/script engine, so hostile
-   HTML embedded in a `.md` is inert as displayed text, and `termimad` renders
+   HTML embedded in a `.md` is inert as displayed text, and the in-crate renderer renders
    markdown to styled text without executing anything. **The one live concern is
    HTML export:** exported HTML is opened later in a browser and therefore must be
    sanitized (§3.3) — but DOMPurify lives only in the TS front-end.
@@ -213,7 +225,7 @@ confirmation (mirrors the desktop close guard). A crash-recovery journal (like
 ### Phase 1 — MVP (the fallback that's already nice) — *this spec's target*
 Open folder + file tree; open / edit / save a **single** buffer; atomic saves;
 dirty-quit guard; markdown **syntax-highlighted** source; **live-preview** toggle
-(termimad); status bar (word/char/reading-time/Ln-Col); theme (light/dark); core
+(in-crate renderer); status bar (word/char/reading-time/Ln-Col); theme (light/dark); core
 keybindings via the central keymap; panic-safe terminal restore; optional launch
 path argument.
 

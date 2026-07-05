@@ -4,9 +4,9 @@
 
 **Goal:** Build the Phase-1 MVP of Toril-TUI — a terminal front-end that opens a vault passed on the command line, browses its markdown tree, and edits/saves files byte-for-byte through the existing atomic-write core, with a live preview pane.
 
-**Architecture:** A new Rust binary crate `src-tauri/tui/` (`toril-tui`) joins the existing Cargo workspace and depends on the webview-free logic crates (`fsatomic`, `vaultscan`) by path. It links them directly — no Tauri, no webview, no IPC. The editing surface is `tui-textarea` inside a `ratatui`/`crossterm` app; the buffer *is* the markdown text (byte-exact saves, no round-trip). Small single-purpose modules (`vault`, `config`, `keymap`, `tree`, `editor`, `preview`, `ui`, `app`, `main`) keep each unit testable in isolation.
+**Architecture:** A new Rust binary crate `src-tauri/tui/` (`toril-tui`) joins the existing Cargo workspace and depends on the webview-free logic crates (`fsatomic`, `vaultscan`) by path. It links them directly — no Tauri, no webview, no IPC. The editing surface is `edtui` in emacs (modeless) mode inside a `ratatui`/`crossterm` app; the buffer *is* the markdown text (byte-exact saves, no round-trip). Small single-purpose modules (`vault`, `config`, `keymap`, `tree`, `editor`, `preview`, `ui`, `app`, `main`) keep each unit testable in isolation.
 
-**Tech Stack:** Rust (edition 2024), `ratatui` + `crossterm`, `tui-textarea`, `dirs`; existing crates `fsatomic`, `vaultscan`.
+**Tech Stack:** Rust (edition 2024), `ratatui` 0.30 (+ `ratatui::crossterm`), `edtui` (emacs mode), `dirs`; existing crates `fsatomic`, `vaultscan`.
 
 ## Global Constraints
 
@@ -17,6 +17,8 @@
 - **Pin dependencies** (§2): `cargo add` writes a caret range to `Cargo.toml` and the exact version to `Cargo.lock`; commit `Cargo.lock`. Each new crate must be non-deprecated with recent releases (verify on crates.io at add time).
 - **No `unwrap()`/`expect()` on user-input or I/O paths** in library code; surface errors to a status line. `expect()` is acceptable only for terminal setup in `main.rs` where failing fast is correct.
 - **External TUI-crate APIs drift between versions.** The code blocks target the versions resolved by Task 1's `cargo add`. If a signature differs, the failing build/test step surfaces it — adapt to the installed version's docs; do not change the design.
+- **Editor widget = `edtui` in EMACS (modeless) mode.** The editing engine is `edtui` (`EditorState` + `EditorEventHandler::emacs_mode()` + `EditorView`), chosen for §2 health: it targets the ratatui 0.30 ecosystem (`ratatui-core`/`ratatui-widgets`), unlike `tui-textarea` (which pins ratatui 0.29 and is ~21 mo stale). **Always construct the event handler with `EditorEventHandler::emacs_mode()`** — modeless editing (type immediately, no vim modes), which is the friction-free writer UX the spec wants. Never vim mode.
+- **Byte-exact via edtui (verified):** load with `edtui::Lines::from(content)`; read back with `String::from(state.lines.clone())` (edtui's `From<&str>` re-appends an empty row on a trailing `\n`, and `String::from(Jagged<char>)` flattens rows joined by `\n`). This round-trips LF content byte-for-byte. **Known edge:** CRLF (`\r\n`) is normalized to `\n` by edtui's `str::lines()` split — acceptable for `.md` (the desktop app normalizes too); do not attempt to preserve `\r`.
 - **Deviation from spec §3.3 (recorded):** the spec named `termimad` for preview. `termimad` renders through crossterm to stdout and does not compose with ratatui's `Buffer`, so the MVP uses a small in-crate markdown→`ratatui::Text` renderer (`preview.rs`), which is also unit-testable. `termimad`/`tui-markdown` can replace it for a richer preview later.
 
 ---
@@ -34,7 +36,7 @@ All paths under `src-tauri/tui/`:
 | `src/config.rs` | persisted TUI state (last folder, prefs) via `dirs` + serde |
 | `src/keymap.rs` | `Action` enum + `resolve(KeyEvent) -> Option<Action>` registry |
 | `src/tree.rs` | flatten `vaultscan::FileNode` into selectable rows + navigation |
-| `src/editor.rs` | `Buffer` (wraps `tui-textarea`): load/text/dirty + doc stats |
+| `src/editor.rs` | `Buffer` (wraps `edtui`, emacs mode): load/text/dirty + doc stats |
 | `src/preview.rs` | pure markdown→`ratatui::Text` renderer for the preview pane |
 | `src/ui.rs` | ratatui layout (tree │ editor │ preview + status + hints) + theme |
 
@@ -104,13 +106,13 @@ Run (from `src-tauri/tui/`):
 
 ```bash
 cargo add ratatui
-cargo add tui-textarea
+cargo add edtui
 cargo add dirs
 cargo add serde --features derive
 cargo add serde_json
 ```
 
-Expected: `Cargo.toml` gains the deps; `Cargo.lock` (workspace root) pins exact versions. `ratatui` re-exports `crossterm` as `ratatui::crossterm` — use that, do not add `crossterm` separately (it must match ratatui's copy). If `tui-textarea`'s default features don't target ratatui+crossterm, re-add with the matching backend feature, e.g. `cargo add tui-textarea --no-default-features --features ratatui-crossterm` (check the installed version's README for the exact feature name).
+Expected: `Cargo.toml` gains the deps; `Cargo.lock` (workspace root) pins exact versions. `ratatui` re-exports `crossterm` as `ratatui::crossterm` — use that, do not add `crossterm` separately (it must match ratatui's copy). `edtui` (≥ 0.11) depends on `ratatui-core`/`ratatui-widgets` (the 0.30 ecosystem) and `crossterm ^0.29`, matching ratatui 0.30 — so there is **no** version conflict. Confirm the build links `edtui` against the same ratatui 0.30 / crossterm 0.29 our crate uses; if `cargo tree -p toril-tui` shows two ratatui-core versions, stop and report. (Do **not** use `tui-textarea`: it pins ratatui 0.29 and cannot render into a ratatui 0.30 `Frame`.)
 
 - [ ] **Step 5: Verify it builds and runs**
 
@@ -585,12 +587,13 @@ git commit -m "feat(tui): flattened, navigable file tree"
 - Modify: `src-tauri/tui/src/main.rs` (add `mod editor;`)
 
 **Interfaces:**
-- Consumes: `tui_textarea::TextArea`, `std::path::PathBuf`.
+- Consumes: `edtui::{EditorState, EditorEventHandler, Lines}`, `ratatui::crossterm::event::KeyEvent`, `std::path::PathBuf`.
 - Produces:
-  - `struct Buffer { pub textarea: TextArea<'static>, pub path: Option<PathBuf>, saved: String }`
+  - `struct Buffer { pub state: EditorState, pub events: EditorEventHandler, pub path: Option<PathBuf>, saved: String }`
   - `Buffer::new() -> Buffer`
   - `Buffer::from_file(path: PathBuf, content: &str) -> Buffer`
-  - `Buffer::text(&self) -> String` (byte-exact join)
+  - `Buffer::text(&self) -> String` (byte-exact via `String::from(lines.clone())`)
+  - `Buffer::input(&mut self, key: KeyEvent)` (feed a key to the modeless editor)
   - `Buffer::is_dirty(&self) -> bool`
   - `Buffer::mark_saved(&mut self)`
   - `struct DocStats { pub words: usize, pub chars: usize, pub reading_min: usize }`
@@ -601,36 +604,53 @@ git commit -m "feat(tui): flattened, navigable file tree"
 Create `src-tauri/tui/src/editor.rs`:
 
 ```rust
-//! The editing surface: a thin wrapper over `tui-textarea`. The buffer holds the
-//! markdown *source directly*, so `text()` round-trips byte-for-byte (§3.2). Dirty
-//! state is a comparison against the last-saved snapshot. Doc stats port the
-//! desktop status bar's pure counters (statusbar.ts).
+//! The editing surface: a thin wrapper over `edtui` in MODELESS (emacs) mode. The
+//! buffer holds the markdown *source directly*, so `text()` round-trips byte-for-
+//! byte for LF content (§3.2). Dirty state is a comparison against the last-saved
+//! snapshot. Doc stats port the desktop status bar's pure counters (statusbar.ts).
 
+use edtui::{EditorEventHandler, EditorState, Lines};
+use ratatui::crossterm::event::KeyEvent;
 use std::path::PathBuf;
-use tui_textarea::TextArea;
 
 pub struct Buffer {
-    pub textarea: TextArea<'static>,
+    pub state: EditorState,
+    pub events: EditorEventHandler,
     pub path: Option<PathBuf>,
     saved: String,
 }
 
 impl Buffer {
-    /// An empty, unsaved buffer.
+    /// An empty, unsaved buffer. Always emacs (modeless) mode — no vim modes.
     pub fn new() -> Self {
-        Buffer { textarea: TextArea::default(), path: None, saved: String::new() }
+        Buffer {
+            state: EditorState::new(Lines::default()),
+            events: EditorEventHandler::emacs_mode(),
+            path: None,
+            saved: String::new(),
+        }
     }
 
-    /// A buffer loaded from a file's content. Splitting on '\n' and re-joining on
-    /// '\n' preserves the exact bytes, trailing newline included.
+    /// A buffer loaded from a file's content. edtui's `Lines::from` re-appends an
+    /// empty row on a trailing '\n', so `text()` reproduces the exact LF bytes.
     pub fn from_file(path: PathBuf, content: &str) -> Self {
-        let lines: Vec<String> = content.split('\n').map(str::to_owned).collect();
-        Buffer { textarea: TextArea::new(lines), path: Some(path), saved: content.to_owned() }
+        Buffer {
+            state: EditorState::new(Lines::from(content)),
+            events: EditorEventHandler::emacs_mode(),
+            path: Some(path),
+            saved: content.to_owned(),
+        }
     }
 
-    /// The current buffer text (byte-exact with what was loaded if unedited).
+    /// The current buffer text (byte-exact with the loaded LF content if unedited).
+    /// `String::from(Jagged<char>)` flattens rows joined by '\n'.
     pub fn text(&self) -> String {
-        self.textarea.lines().join("\n")
+        String::from(self.state.lines.clone())
+    }
+
+    /// Feed a key event to the modeless editor (insert/delete/navigate).
+    pub fn input(&mut self, key: KeyEvent) {
+        self.events.on_key_event(key, &mut self.state);
     }
 
     pub fn is_dirty(&self) -> bool {
@@ -660,6 +680,7 @@ pub fn stats(text: &str) -> DocStats {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::crossterm::event::{KeyCode, KeyModifiers};
 
     #[test]
     fn text_round_trips_byte_exact_with_trailing_newline() {
@@ -675,10 +696,12 @@ mod tests {
     }
 
     #[test]
-    fn edit_then_mark_saved_clears_dirty() {
+    fn typing_marks_dirty_then_mark_saved_clears_it() {
         let mut b = Buffer::from_file(PathBuf::from("/n.md"), "x");
-        b.textarea.insert_char('y');
+        // Emacs mode inserts the char directly — no mode switch needed.
+        b.input(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
         assert!(b.is_dirty());
+        assert!(b.text().contains('y'));
         b.mark_saved();
         assert!(!b.is_dirty());
     }
@@ -700,7 +723,7 @@ Add `mod editor;` to `main.rs`.
 - [ ] **Step 2: Run the tests**
 
 Run: `cargo test -p toril-tui editor`
-Expected: 4 passed. If `TextArea::new`/`insert_char` differ in the installed version, adjust to its API (e.g. `TextArea::from(lines)`); the test names/assertions stay.
+Expected: 4 passed. The byte-exact tests are the §3.2 gate — if edtui's `Lines`/`String` conversion drops a trailing newline in the installed version, that is a real failure to resolve (do not weaken the assertion). If `on_key_event`'s signature differs, adapt to the installed edtui docs; keep the test behavior.
 
 - [ ] **Step 3: Lint + commit**
 
@@ -955,10 +978,15 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn state() -> TuiState {
         TuiState::default()
+    }
+
+    fn typ(app: &mut App, c: char) {
+        app.buffer.input(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
     }
 
     fn temp_file(tag: &str, content: &str) -> PathBuf {
@@ -995,7 +1023,7 @@ mod tests {
         let mut app = App::new(vec![node_for(&f)], &state());
         app.apply(Action::OpenSelected);
         assert_eq!(app.buffer.text(), "hello\n");
-        app.buffer.textarea.insert_str("world "); // edit
+        typ(&mut app, 'z'); // edit (modeless insert)
         assert!(app.buffer.is_dirty());
         app.apply(Action::Save);
         assert!(!app.buffer.is_dirty());
@@ -1008,7 +1036,7 @@ mod tests {
         let f = temp_file("quit", "x");
         let mut app = App::new(vec![node_for(&f)], &state());
         app.apply(Action::OpenSelected);
-        app.buffer.textarea.insert_char('y');
+        typ(&mut app, 'y');
         app.apply(Action::Quit);
         assert_eq!(app.mode, Mode::ConfirmQuit);
         assert!(!app.should_quit);
@@ -1061,32 +1089,29 @@ Create `src-tauri/tui/src/ui.rs`:
 
 ```rust
 //! ratatui rendering: tree │ editor │ preview, a status bar, and a key-hint line.
-//! Panes toggle via `app.tree_visible`/`preview_visible`. A `ConfirmQuit` overlay
-//! draws when quitting dirty. Rendering is isolated here so `app.rs` stays pure.
+//! The editor pane is edtui's `EditorView`, which borrows the editor state
+//! mutably — so `draw` takes `&mut App` and renders the editor LAST, after the
+//! read-only panes. Panes toggle via `app.tree_visible`/`preview_visible`; a
+//! `ConfirmQuit` overlay draws on top when quitting dirty.
 
+use edtui::{EditorTheme, EditorView};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Text};
-use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph};
+use ratatui::widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui::Frame;
 
 use crate::app::{App, Focus, Mode};
 use crate::{editor, preview};
 
-pub fn draw(f: &mut Frame, app: &App) {
+pub fn draw(f: &mut Frame, app: &mut App) {
     let vertical = Layout::default()
         .direction(Direction::Vertical)
         .constraints([Constraint::Min(1), Constraint::Length(1), Constraint::Length(1)])
         .split(f.area());
-    draw_body(f, app, vertical[0]);
-    draw_status(f, app, vertical[1]);
-    draw_hints(f, vertical[2]);
-    if app.mode == Mode::ConfirmQuit {
-        draw_confirm(f, f.area());
-    }
-}
+    let (body, status_area, hints_area) = (vertical[0], vertical[1], vertical[2]);
 
-fn draw_body(f: &mut Frame, app: &App, area: Rect) {
+    // Compute the body columns and which pane each is.
     let mut constraints = Vec::new();
     if app.tree_visible {
         constraints.push(Constraint::Length(28));
@@ -1098,17 +1123,33 @@ fn draw_body(f: &mut Frame, app: &App, area: Rect) {
     let cols = Layout::default()
         .direction(Direction::Horizontal)
         .constraints(constraints)
-        .split(area);
-
+        .split(body);
     let mut idx = 0;
-    if app.tree_visible {
-        draw_tree(f, app, cols[idx]);
+    let tree_area = if app.tree_visible {
+        let a = cols[idx];
         idx += 1;
-    }
-    draw_editor(f, app, cols[idx]);
+        Some(a)
+    } else {
+        None
+    };
+    let editor_area = cols[idx];
     idx += 1;
-    if app.preview_visible {
-        draw_preview(f, app, cols[idx]);
+    let preview_area = if app.preview_visible { Some(cols[idx]) } else { None };
+
+    // Read-only panes first (immutable borrows of `app`)...
+    if let Some(a) = tree_area {
+        draw_tree(f, app, a);
+    }
+    if let Some(a) = preview_area {
+        draw_preview(f, app, a);
+    }
+    draw_status(f, app, status_area);
+    draw_hints(f, hints_area);
+    // ...then the editor (mutable borrow), and the overlay on top.
+    draw_editor(f, app, editor_area);
+    if app.mode == Mode::ConfirmQuit {
+        let full = f.area();
+        draw_confirm(f, full);
     }
 }
 
@@ -1130,25 +1171,27 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
     f.render_stateful_widget(list, area, &mut state);
 }
 
-fn draw_editor(f: &mut Frame, app: &App, area: Rect) {
+fn draw_editor(f: &mut Frame, app: &mut App, area: Rect) {
     let title = match &app.buffer.path {
         Some(p) => p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
         None => "Untitled".into(),
     };
     let dirty = if app.buffer.is_dirty() { " *" } else { "" };
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title(format!("{title}{dirty}"))
-        .style(focus_style(app, Focus::Editor));
-    let inner = block.inner(area);
-    f.render_widget(block, area);
-    f.render_widget(&app.buffer.textarea, inner);
+    let focused = app.focus == Focus::Editor;
+    let mut block = Block::default().borders(Borders::ALL).title(format!("{title}{dirty}"));
+    if focused {
+        block = block.style(Style::default().add_modifier(Modifier::BOLD));
+    }
+    // edtui draws the border/title itself via the theme's block, and renders the
+    // buffer text + cursor. `EditorView` borrows the state mutably.
+    let theme = EditorTheme::default().block(block);
+    f.render_widget(EditorView::new(&mut app.buffer.state).theme(theme), area);
 }
 
 fn draw_preview(f: &mut Frame, app: &App, area: Rect) {
     let block = Block::default().borders(Borders::ALL).title("Preview");
     let text = preview::render(&app.buffer.text());
-    f.render_widget(Paragraph::new(text).block(block).wrap(ratatui::widgets::Wrap { trim: false }), area);
+    f.render_widget(Paragraph::new(text).block(block).wrap(Wrap { trim: false }), area);
 }
 
 fn draw_status(f: &mut Frame, app: &App, area: Rect) {
@@ -1195,10 +1238,10 @@ mod tests {
 
     #[test]
     fn draws_without_panicking_and_shows_hints() {
-        let app = App::new(vec![], &TuiState::default());
+        let mut app = App::new(vec![], &TuiState::default());
         let backend = TestBackend::new(100, 30);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|f| draw(f, &app)).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
         let buffer = terminal.backend().buffer().clone();
         let dump: String = buffer.content().iter().map(|c| c.symbol()).collect();
         assert!(dump.contains("save"));
@@ -1212,7 +1255,7 @@ Add `mod ui;` to `main.rs`.
 - [ ] **Step 2: Run the test**
 
 Run: `cargo test -p toril-tui ui`
-Expected: PASS. This is where ratatui-version API mismatches surface most (e.g. `f.area()` vs `f.size()`, `Wrap`, rendering `&TextArea`). Adjust calls to the installed ratatui/tui-textarea versions; keep the layout and the assertion.
+Expected: PASS. This is where ratatui/edtui API mismatches surface most (e.g. `f.area()` vs `f.size()`, `EditorTheme::block`, `EditorView::new(&mut state).theme(...)` render path). Adjust calls to the installed ratatui 0.30 / edtui versions; keep the layout and the assertion.
 
 - [ ] **Step 3: Lint + commit**
 
@@ -1326,7 +1369,7 @@ fn run() -> io::Result<()> {
     let _guard = TerminalGuard;
 
     while !app.should_quit {
-        term.draw(|f| ui::draw(f, &app))?;
+        term.draw(|f| ui::draw(f, &mut app))?;
         if let Event::Key(key) = event::read()? {
             if key.kind != KeyEventKind::Press {
                 continue;
@@ -1359,9 +1402,9 @@ fn handle_key(app: &mut App, key: ratatui::crossterm::event::KeyEvent) {
     match resolve(key, focus_tree) {
         Some(action) => app.apply(action),
         None => {
-            // Fall through to the editor when it's focused (text editing).
+            // Fall through to the modeless editor when it's focused (text editing).
             if app.focus == Focus::Editor {
-                app.buffer.textarea.input(key);
+                app.buffer.input(key);
             }
         }
     }
@@ -1383,7 +1426,7 @@ impl Drop for TerminalGuard {
 Run: `cargo test -p toril-tui`
 Expected: all tests across modules pass.
 Run: `cargo build -p toril-tui`
-Expected: clean build. Fix any ratatui/tui-textarea/crossterm signature mismatches against the installed versions (common ones: `Terminal::new`, `CrosstermBackend`, `event::read`, `textarea.input`).
+Expected: clean build. Fix any ratatui/edtui/crossterm signature mismatches against the installed versions (common ones: `Terminal::new`, `CrosstermBackend`, `event::read`, `EditorEventHandler::on_key_event`).
 
 - [ ] **Step 5: Manual on-device smoke test**
 
@@ -1423,7 +1466,7 @@ Run the full suite and confirm the spec's acceptance criteria (§9):
 
 ## Self-review notes (coverage against the spec)
 
-- Spec §3.1 crate location → Task 1. §3.2 reuse map (`fsatomic`/`vaultscan`) → Tasks 2, 6, 8. §3.3 deps → Task 1 (`termimad` deviation recorded; `ammonia`/RTF export are Phase 2/3, not here).
+- Spec §3.1 crate location → Task 1. §3.2 reuse map (`fsatomic`/`vaultscan`) → Tasks 2, 6, 8. §3.3 deps → Task 1. **Editor widget resolved to `edtui` (emacs/modeless mode) instead of `tui-textarea`** — a §2 health decision (tui-textarea pins ratatui 0.29 and is stale; edtui targets the ratatui 0.30 ecosystem and offers modeless editing). `termimad` preview deviation and `ammonia`/RTF export remain Phase-2/3, not here.
 - §4 modules → one task each (`vault` T2, `config` T3, `keymap` T4, `tree` T5, `editor` T6, `preview` T7, `app` T8, `ui` T9, `main` T10). `search.rs`/`theme.rs` are Phase-2+ and intentionally omitted from the MVP; `theme` is folded as `focus_style` in `ui.rs`.
 - §5 keybindings → Task 4 + Task 10 (`handle_key`). MVP subset only (Save, toggles, focus, tree nav, quit); Open/Save-As/Export prompts are Phase 2.
 - §6 data flow (open/edit/save/preview) → Tasks 8 + 10. §7 data safety: atomic + byte-exact asserted in Tasks 2, 6, 8; dirty-quit guard in Task 8/10.
