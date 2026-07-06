@@ -12,6 +12,21 @@ GitHub Release notes plus the commits that shipped in it.
 ## [Unreleased]
 
 ### Added
+- **Toril-TUI — a terminal front-end (webview-free fallback), MVP.** A new Rust
+  binary crate (`src-tauri/tui/`) that opens a vault from the command line and
+  browses/edits/saves its markdown in the terminal — for SSH, headless, or
+  no-webview machines where the GUI can't run. It's a *second thin front-end on
+  the same core*: it reuses the existing webview-free crates (`fsatomic` atomic
+  saves, `vaultscan` tree) directly, so it builds and runs where the desktop app
+  can't even link. Built on `ratatui` + `edtui` (in emacs/modeless mode, so
+  typing is friction-free — no vim modes), with a tree │ editor │ live-preview
+  layout, a status bar, and keybindings mirroring the desktop app. Because it
+  edits the markdown **source directly** (a preview is a one-way view), saves are
+  **byte-exact** with none of the WYSIWYG editor's normalization — *stronger* §3.2
+  fidelity than the desktop app. Unsaved-changes guards cover both quit and
+  file-switch. Phase-1 scope; multi-file tabs, in-doc find, trash, and RTF/HTML
+  export are deferred (see the design spec + plan under `docs/superpowers/`).
+  On-device interactive verification in a real terminal is still pending.
 - **Autosave + crash recovery** (ROADMAP Movement I.1). Opt-in debounced atomic
   autosave of dirty, already-saved files (View → Toggle Autosave; off by default).
   An always-on recovery journal snapshots every dirty buffer — Untitled drafts
