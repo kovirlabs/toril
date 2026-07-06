@@ -1,6 +1,7 @@
 mod config;
 mod editor;
 mod keymap;
+mod preview;
 mod tree;
 mod vault;
 
