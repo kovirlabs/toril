@@ -2,11 +2,6 @@
 //! buffer holds the markdown source *directly*, so `text()` round-trips byte-for-
 //! byte for LF content (§3.2). Dirty state is a comparison against the last-saved
 //! snapshot. Doc stats port the desktop status bar's pure counters (statusbar.ts).
-//!
-//! Not yet wired into `main` — a later task (app.rs) constructs and drives a
-//! `Buffer`. Silence `dead_code` until then rather than leave `cargo clippy`
-//! dirty. Remove this allow once wired.
-#![allow(dead_code)]
 
 use edtui::{EditorEventHandler, EditorMode, EditorState, Lines};
 use ratatui::crossterm::event::KeyEvent;

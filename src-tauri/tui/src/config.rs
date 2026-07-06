@@ -1,10 +1,6 @@
 //! Persisted TUI state (last folder + pane visibility), stored as JSON in the
 //! per-user config dir — never in the vault (§1). Best-effort: a missing/corrupt
 //! file loads as defaults so it can never block startup (mirrors settings.rs).
-//!
-//! Not yet wired into `main` — a later task adds the TUI event loop that calls
-//! these. Silence `dead_code` until then rather than leave `cargo clippy` dirty.
-#![allow(dead_code)]
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;

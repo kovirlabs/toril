@@ -3,10 +3,6 @@
 //! dimming, everything else plain) — it is a *view*, never a save path, so it can
 //! be lossy. Pure, so styling is unit-testable. (See the plan's §3.3 deviation
 //! note: this replaces `termimad`, which doesn't compose with ratatui buffers.)
-//!
-//! `render` isn't wired into `main` yet (ui.rs uses it later) — remove this
-//! allow once wired.
-#![allow(dead_code)]
 
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span, Text};

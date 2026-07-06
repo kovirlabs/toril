@@ -3,11 +3,6 @@
 //! mutably — so `draw` takes `&mut App` and renders the editor LAST, after the
 //! read-only panes. Panes toggle via `app.tree_visible`/`preview_visible`; a
 //! `ConfirmQuit` overlay draws on top when quitting dirty.
-//!
-//! Not yet wired into `main` — Task 10 calls `draw` from the event loop. Silence
-//! `dead_code` until then rather than leave `cargo clippy` dirty. Remove this
-//! allow once wired.
-#![allow(dead_code)]
 
 use edtui::{EditorTheme, EditorView};
 use ratatui::Frame;

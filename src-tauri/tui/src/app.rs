@@ -1,11 +1,6 @@
 //! The App state machine: it owns the tree, the open buffer, focus, and pane
 //! visibility, and turns `Action`s into state changes. Rendering (ui.rs) and the
 //! event loop (main.rs) are separate; this layer is pure enough to unit-test.
-//!
-//! Not yet wired into `main` — `App` isn't constructed there yet (a later task
-//! wires it). Silence `dead_code` until then rather than leave `cargo clippy`
-//! dirty. Remove this allow once wired.
-#![allow(dead_code)]
 
 use crate::editor::Buffer;
 use crate::keymap::Action;
@@ -119,6 +114,7 @@ impl App {
 mod tests {
     use super::*;
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    use std::path::Path;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn state() -> TuiState {
@@ -142,7 +138,7 @@ mod tests {
         f
     }
 
-    fn node_for(path: &PathBuf) -> vaultscan::FileNode {
+    fn node_for(path: &Path) -> vaultscan::FileNode {
         vaultscan::FileNode {
             name: "note.md".into(),
             path: path.to_string_lossy().into_owned(),

@@ -1,11 +1,6 @@
 //! The workspace file tree, flattened into display rows with a moving selection.
 //! Directories are always expanded in the MVP (matches the desktop sidebar's
 //! default). Pure — no ratatui — so navigation is unit-testable.
-//!
-//! Not yet wired into `main` — a later task adds the TUI view/app layer that
-//! calls these. Silence `dead_code` until then rather than leave `cargo
-//! clippy` dirty. Remove this allow once wired.
-#![allow(dead_code)]
 
 use vaultscan::FileNode;
 

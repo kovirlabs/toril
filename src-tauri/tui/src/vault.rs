@@ -1,10 +1,6 @@
 //! The single bridge from the TUI to Toril's shared logic crates. Every disk
 //! access goes through here so it stays in one audited place (mirrors the app's
 //! `commands/` layer). Saves are atomic and byte-exact (§3.1/§3.2).
-//!
-//! Not yet wired into `main` — a later task adds the TUI event loop that calls
-//! these. Silence `dead_code` until then rather than leave `cargo clippy` dirty.
-#![allow(dead_code)]
 
 use std::path::Path;
 

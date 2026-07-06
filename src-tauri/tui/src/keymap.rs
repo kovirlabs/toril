@@ -1,11 +1,6 @@
 //! The single keybinding → action registry. Every input surface resolves through
 //! `resolve`, so adding an action is a one-entry change (CLAUDE.md §14 / R4).
 //! Bindings mirror the desktop app's §8 shortcuts where they apply.
-//!
-//! Not yet wired into `main` — a later task (`app.rs`) adds the event loop that
-//! calls `resolve`. Silence `dead_code` until then rather than leave `cargo
-//! clippy` dirty.
-#![allow(dead_code)]
 
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
