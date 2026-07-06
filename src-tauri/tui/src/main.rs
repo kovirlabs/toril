@@ -4,6 +4,7 @@ mod editor;
 mod keymap;
 mod preview;
 mod tree;
+mod ui;
 mod vault;
 
 fn main() {
