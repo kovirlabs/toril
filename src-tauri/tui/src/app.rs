@@ -78,6 +78,10 @@ impl App {
     }
 
     fn open_selected(&mut self) {
+        if self.buffer.is_dirty() {
+            self.status = "Unsaved changes — save (Ctrl-S) before opening another file".into();
+            return;
+        }
         let Some(row) = self.tree.selected() else {
             return;
         };
@@ -192,5 +196,47 @@ mod tests {
         let mut app = App::new(vec![], &state());
         app.apply(Action::Quit);
         assert!(app.should_quit);
+    }
+
+    #[test]
+    fn opening_another_file_with_dirty_buffer_is_refused() {
+        let f1 = temp_file("switch-a", "first file\n");
+        let f2 = temp_file("switch-b", "second file\n");
+        let mut app = App::new(vec![node_for(&f1), node_for(&f2)], &state());
+
+        // Open the first file, then dirty it.
+        app.apply(Action::OpenSelected);
+        assert_eq!(app.buffer.path.as_deref(), Some(f1.as_path()));
+        typ(&mut app, 'z');
+        assert!(app.buffer.is_dirty());
+
+        // Move selection to the second file and try to open it.
+        app.tree.move_down();
+        app.apply(Action::OpenSelected);
+
+        // The switch must be refused: buffer is still the (still-dirty) first file.
+        assert_eq!(app.buffer.path.as_deref(), Some(f1.as_path()));
+        assert!(app.buffer.text().contains("first file"));
+        assert!(app.buffer.is_dirty());
+        assert!(app.status.contains("Unsaved changes"));
+    }
+
+    #[test]
+    fn opening_a_file_into_a_clean_buffer_still_works() {
+        let f1 = temp_file("clean-a", "first file\n");
+        let f2 = temp_file("clean-b", "second file\n");
+        let mut app = App::new(vec![node_for(&f1), node_for(&f2)], &state());
+
+        // First open succeeds against the initial clean (untitled) buffer.
+        app.apply(Action::OpenSelected);
+        assert_eq!(app.buffer.path.as_deref(), Some(f1.as_path()));
+        assert!(app.buffer.text().contains("first file"));
+        assert!(!app.buffer.is_dirty());
+
+        // Buffer is clean, so switching to the second file is allowed.
+        app.tree.move_down();
+        app.apply(Action::OpenSelected);
+        assert_eq!(app.buffer.path.as_deref(), Some(f2.as_path()));
+        assert!(app.buffer.text().contains("second file"));
     }
 }

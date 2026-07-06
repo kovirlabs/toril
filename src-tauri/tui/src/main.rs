@@ -49,12 +49,14 @@ fn run() -> io::Result<()> {
         app.status = format!("Vault: {}", r.display());
     }
 
-    // Terminal setup — panic-safe restore via a guard.
+    // Terminal setup — panic-safe restore via a guard, constructed before any
+    // terminal mutation so a failure partway through setup still restores the
+    // shell (LeaveAlternateScreen is harmless if the alt screen was never entered).
     terminal::enable_raw_mode()?;
+    let _guard = TerminalGuard;
     let mut stdout = io::stdout();
     execute!(stdout, EnterAlternateScreen)?;
     let mut term = Terminal::new(CrosstermBackend::new(stdout))?;
-    let _guard = TerminalGuard;
 
     while !app.should_quit {
         term.draw(|f| ui::draw(f, &mut app))?;
