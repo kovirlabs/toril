@@ -120,6 +120,9 @@ from the Actions tab.
 **Pinned actions.** Every action is pinned to a full commit SHA, and the workflow uses
 no build caches. Keep it that way when editing it.
 
+pnpm and Node are pinned to exact versions in the same file, because pnpm runs in the
+`sign` job. `tests/release.test.ts` fails if any of these pins is loosened.
+
 Pins do not update themselves. To move one, read the action's release notes, then get
 the commit for the new version and update both the SHA and the version comment:
 

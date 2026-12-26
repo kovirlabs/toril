@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 // @ts-expect-error plain JS on purpose: the release jobs run it with bare `node`
 import { buildManifest, checkVersions, releaseAssets, verifySignature } from "../scripts/release/updater.mjs";
 
@@ -222,3 +223,71 @@ describe("cli", () => {
   });
 });
 const good = testKey();
+
+// The workflow is where the key actually lives, so its safety rules are pinned too.
+describe("release.yml", () => {
+  type Step = { name?: string; uses?: string; run?: string; with?: Record<string, unknown>; env?: Record<string, string> };
+  const jobs = parse(readFileSync(".github/workflows/release.yml", "utf8")).jobs as Record<string, { steps: Step[] }>;
+  const steps = Object.entries(jobs).flatMap(([job, j]) => j.steps.map((step) => ({ job, step })));
+
+  it("pins every action to a commit", () => {
+    const loose = steps.filter(({ step }) => step.uses && !/@[0-9a-f]{40}$/.test(step.uses)).map(({ step }) => step.uses);
+    expect(loose).toEqual([]);
+  });
+  // A pinned action still downloads whatever version its input asks for.
+  it("pins pnpm and Node to exact versions", () => {
+    const asked = steps.flatMap(({ step }) =>
+      /pnpm\/action-setup|actions\/setup-node/.test(step.uses ?? "") ? [String(step.with?.version ?? step.with?.["node-version"])] : [],
+    );
+    expect(asked).toHaveLength(4);
+    expect(asked.filter((v) => !/^\d+\.\d+\.\d+$/.test(v))).toEqual([]);
+  });
+  it("gives the updater key to one step of the sign job only", () => {
+    const users = steps.filter(({ step }) => JSON.stringify(step).includes("secrets.TAURI_SIGNING_PRIVATE_KEY"));
+    expect(users.map(({ job, step }) => [job, step.name])).toEqual([["sign", "Sign the update files"]]);
+  });
+  it("does not replace an empty password secret with the rehearsal one", () => {
+    const { env } = jobs.sign.steps.find((s) => s.name === "Sign the update files")!;
+    expect(env!.TAURI_SIGNING_PRIVATE_KEY_PASSWORD).not.toContain("rehearsal");
+  });
+
+  // The publish script against a stand-in `gh`: no rehearsal ever reaches it.
+  describe.runIf(process.platform === "linux")("publish script", () => {
+    const publish = (fake: { tagSha: string; draft?: string }) => {
+      const dir = mkdtempSync(join(tmpdir(), "toril-publish-"));
+      try {
+        writeFileSync(join(dir, "latest.json"), "{}");
+        writeFileSync(join(dir, "SHA256SUMS"), `${createHash("sha256").update("{}").digest("hex")}  latest.json\n`);
+        const gh = `gh() { case "$1 $2" in
+          "release view") [ -n "$FAKE_DRAFT" ] && echo "$FAKE_DRAFT" ;;
+          "release create") echo "CREATED $*" ;;
+          api*) echo "$FAKE_SHA" ;;
+        esac; }\n`;
+        const run = jobs.publish.steps.find((s) => s.name === "Publish the release")!.run!;
+        const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", gh + run], {
+          cwd: dir,
+          encoding: "utf8",
+          env: { ...process.env, TAG: "v1.2.0", GH_REPO: "o/r", GITHUB_SHA: "abc", FAKE_SHA: fake.tagSha, FAKE_DRAFT: fake.draft ?? "" },
+        });
+        return { code: r.status, out: r.stdout + r.stderr };
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    };
+    it("publishes when the tag still points at the commit that was built", () => {
+      const r = publish({ tagSha: "abc" });
+      expect(r.code).toBe(0);
+      expect(r.out).toContain("CREATED release create v1.2.0");
+    });
+    it("refuses when the tag has moved since the build", () => {
+      const r = publish({ tagSha: "def" });
+      expect(r.code).toBe(1);
+      expect(r.out).not.toContain("CREATED");
+    });
+    it("refuses a version that is already published", () => {
+      const r = publish({ tagSha: "abc", draft: "false" });
+      expect(r.code).toBe(1);
+      expect(r.out).not.toContain("CREATED");
+    });
+  });
+});

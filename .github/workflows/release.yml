@@ -30,6 +30,8 @@ permissions: {}
 # Nothing these jobs run may change underneath us:
 #   - Actions are pinned to full commit SHAs. A tag like `@v4` can be moved to
 #     different code; a commit cannot. How to update: docs/RELEASE-SIGNING.md.
+#   - pnpm and Node are exact versions: a pinned action still downloads whatever
+#     version it is asked for, and `11` or `lts/*` can change at any time.
 #   - No build caches. A cache is written by other runs, so restoring one here
 #     would let them influence a signed build.
 jobs:
@@ -98,11 +100,11 @@ jobs:
 
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
-          version: 11
+          version: 11.29.1
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: lts/*
+          node-version: 26.15.1
 
       # Every GitHub-hosted runner ships rustup, so no third-party action needed.
       - name: Install Rust
@@ -191,11 +193,11 @@ jobs:
 
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
-          version: 11
+          version: 11.29.1
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: lts/*
+          node-version: 26.15.1
 
       # Only the Tauri CLI is needed. `--ignore-scripts` downloads packages, checked
       # against the lockfile, without running any of their code.
@@ -220,10 +222,11 @@ jobs:
       - name: Sign the update files
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || 'rehearsal' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
         run: |
           if [ "$GITHUB_EVENT_NAME" != "push" ]; then
             TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/test.key")"
+            TAURI_SIGNING_PRIVATE_KEY_PASSWORD=rehearsal
           elif [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set. Update files cannot be signed. See docs/RELEASE-SIGNING.md."
             exit 1
@@ -272,6 +275,11 @@ jobs:
           sha256sum --check --strict SHA256SUMS
           if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = "false" ]; then
             echo "::error::$TAG is already published. Its files are never replaced; release a new version."
+            exit 1
+          fi
+          # A tag can be moved while its release waits for approval.
+          if [ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG no longer points at the commit that was built. Approve the newer run instead."
             exit 1
           fi
           mapfile -t files < <(cut -c67- SHA256SUMS)
