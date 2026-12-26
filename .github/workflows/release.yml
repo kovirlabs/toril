@@ -7,6 +7,16 @@ on:
     tags:
       - "v*"
 
+# Nothing by default; the job below asks for exactly what it needs.
+permissions: {}
+
+# This job holds the updater signing key and can publish releases, so nothing it
+# runs may change underneath us:
+#   - Actions are pinned to full commit SHAs. A tag like `@v4` can be moved to
+#     different code; a commit cannot. How to update: docs/RELEASE-SIGNING.md.
+#   - No build caches. A cache is written by other runs, so restoring one here
+#     would let them influence a signed build.
+#   - Secrets are set on the one step that needs them, never on the job.
 jobs:
   release:
     permissions:
@@ -26,15 +36,16 @@ jobs:
 
     runs-on: ${{ matrix.platform }}
 
-    # Job level, not step level, so a step's `if:` can read it. A step cannot
-    # reliably test an env var it declares itself.
+    # Whether Windows signing is configured (it is not yet), never the credentials
+    # themselves. Job level because a step's `if:` cannot read `secrets` directly.
     env:
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      SIGN_WINDOWS: ${{ matrix.platform == 'windows-latest' && secrets.AZURE_CLIENT_ID != '' }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # Don't leave the write-scoped token in .git/config for later steps.
+          persist-credentials: false
 
       # Fail in five seconds with an explanation rather than twenty minutes into
       # a Rust build. `createUpdaterArtifacts` is on in tauri.conf.json, and the
@@ -47,9 +58,9 @@ jobs:
       - name: Check the updater signing key is configured
         shell: bash
         env:
-          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
-          if [ -z "$KEY" ]; then
+          if [ "$HAS_KEY" != "true" ]; then
             echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set. Update artifacts cannot be signed."
             echo "::error::Generate a keypair with 'pnpm tauri signer generate', add the private key"
             echo "::error::as this repository secret, and paste the public key into"
@@ -75,22 +86,24 @@ jobs:
             librsvg2-dev \
             patchelf
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           version: 11
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: lts/*
-          cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      # Every GitHub-hosted runner ships rustup, so no third-party action needed.
+      - name: Install Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
 
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: ./src-tauri -> target
+      - name: Add macOS build targets
+        if: matrix.platform == 'macos-latest'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -102,13 +115,13 @@ jobs:
       # missing tool. Without this, every contributor would need an Azure
       # subscription to build the app at all.
       - name: Set up Windows code signing
-        if: matrix.platform == 'windows-latest' && env.AZURE_CLIENT_ID != ''
+        if: env.SIGN_WINDOWS == 'true'
         shell: bash
         run: |
-          cargo install trusted-signing-cli --locked
+          cargo install trusted-signing-cli --version 0.11.0 --locked
           echo "SIGNING_CONFIG=--config src-tauri/tauri.signing.conf.json" >> "$GITHUB_ENV"
 
-      - uses: tauri-apps/tauri-action@v0
+      - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0.6.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Signs the update artifacts (minisign). Not the same thing as
@@ -116,8 +129,11 @@ jobs:
           # stops SmartScreen warning about the installer.
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # The AZURE_* trio that trusted-signing-cli reads comes from the job's
-          # env above, so it is already in scope here.
+          # Read by trusted-signing-cli, which the bundler runs inside this step.
+          # Empty on macOS and Linux, and on Windows until signing is set up.
+          AZURE_CLIENT_ID: ${{ matrix.platform == 'windows-latest' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ matrix.platform == 'windows-latest' && secrets.AZURE_CLIENT_SECRET || '' }}
+          AZURE_TENANT_ID: ${{ matrix.platform == 'windows-latest' && secrets.AZURE_TENANT_ID || '' }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Toril ${{ github.ref_name }}"
