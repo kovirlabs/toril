@@ -146,8 +146,9 @@ HTML/RTF always serialize via `docToMarkdown`).
 was stranded on the version it was installed with; that is now closed. Details and the
 two-signatures distinction are in §5 (Self-update) and `docs/RELEASE-SIGNING.md`.
 **The minisign keypair exists (2026-10-15, for `v1.1.0`):** the public half is in
-`plugins.updater.pubkey`, the private half and its password are the repository secrets
-`TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. `v1.1.0` is the
+`plugins.updater.pubkey`, the private half and its password are the secrets
+`TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, which belong in the
+`release` GitHub environment, not at repository level (`docs/RELEASE-SIGNING.md` §1). `v1.1.0` is the
 first release an installed copy can update *from*; `v1.0.0` has no updater and must be
 upgraded by hand once. `release.yml` still refuses a tag if either half goes missing.
 
@@ -357,6 +358,8 @@ toril/
 ├── app.html                   # the app's HTML entry (Tauri window loads this)
 ├── dev-harness.html           # app.html + a fake Tauri IPC bridge, for headless UI work
 │                              #   (see §8; not part of the build — vite's input is app.html)
+├── scripts/release/           # release helpers: asset list, signature checks, latest.json
+│                              #   (node: built-ins only — runs beside the updater key, §9)
 ├── index.html                 # RESERVED for the GitHub Pages landing page — NOT part of the app build
 ├── src/                       # FRONTEND (TypeScript, strict)
 │   ├── main.ts                # bootstrap / app controller
@@ -557,8 +560,8 @@ frontend never touches the filesystem directly; it asks via `invoke()`.
 >
 > **Two unrelated signatures, both documented in `docs/RELEASE-SIGNING.md`.** Minisign
 > signs the *update artifacts* and is **required**: `createUpdaterArtifacts` is on, the
-> bundler refuses to emit an unsigned update, and `release.yml` fails fast with an
-> explanation rather than deep in a Rust build. Losing that private key strands every
+> bundler refuses to emit an unsigned update, and `release.yml` signs in a separate job
+> that runs **no dependency code**, so a malicious package cannot steal the key. Losing that private key strands every
 > installed copy permanently — there is no rotation, because installed builds verify
 > against the public key they shipped with. Authenticode (Azure Trusted Signing) is
 > what stops SmartScreen warning, is **optional**, and needs an account that takes days
@@ -677,6 +680,8 @@ Phases 0–3 are complete and Phase 4 (polish) is in progress; the shipped detai
 
 **Gates (all green) — keep them green:**
 - **Atomic save:** `cargo test -p fsatomic` — interrupting a save leaves the original intact (§3.1).
+- **Release helpers:** `tests/release.test.ts` — the published v1.1.3 `latest.json` is reproduced
+  exactly, and a release that is incomplete, altered, or signed with the wrong key is refused (§9).
 - **Round-trip:** `tests/roundtrip.test.ts` — real Milkdown in jsdom, built through
   `canonical.ts` so the gate tests the canon that ships. Classes: `fixtures`
   (canonical input is stable), `preserved` (human/Obsidian-authored input is **not**
@@ -820,8 +825,9 @@ pnpm tauri build        # production -> .exe + installer
 ```
 
 > **Two workflows.** `.github/workflows/ci.yml` runs the headless gates on every PR and on pushes to
-> `main` (§8). `.github/workflows/release.yml` fires only on a `v*` tag and builds the installers —
-> it does **not** run tests, which is why CI exists separately.
+> `main` (§8). `.github/workflows/release.yml` builds, signs and publishes on a `v*` tag.
+> On a PR that touches it, it rehearses with a test key and publishes nothing. It does **not** run the
+> test suite, which is why CI exists separately.
 
 Output: `src-tauri/target/release/` (raw `.exe`) and `…/bundle/` (NSIS installer). In
 `tauri.conf.json`: `bundle.targets` is an explicit list (`nsis` on Windows; `app`/`dmg` on macOS;
@@ -849,8 +855,8 @@ Output: `src-tauri/target/release/` (raw `.exe`) and `…/bundle/` (NSIS install
 > specifically, not about "installing Toril". MSI exists for the case it is actually good at — deploying
 > to several machines with Group Policy / Intune, where per-machine is what you want.
 >
-> **Any tag carrying a pre-release suffix must drop `msi` from `targets` again**, or the Windows leg of
-> the release build fails outright on the version-parse error above.
+> **Any tag carrying a pre-release suffix must drop `msi` from `targets` again**, and from the asset list
+> in `scripts/release/updater.mjs`. `release.yml` refuses such a tag up front until both are done.
 
 Code signing is optional for personal use; without it, Windows SmartScreen warns on first run —
 expected, not a bug.
@@ -866,7 +872,8 @@ expected, not a bug.
 > Check a built app with `codesign --verify --deep --strict Toril.app`: it must pass.
 
 **Releases** are cut by pushing a `v*` git tag (e.g. `v0.1.0-alpha.5`), which triggers
-`.github/workflows/release.yml` (cross-platform `tauri-action` build → GitHub prerelease). **Always add
+`.github/workflows/release.yml` (preflight → build → sign → publish; `docs/RELEASE-SIGNING.md` §3).
+The `sign` job waits for approval once the `release` environment has a required reviewer. **Always add
 the release's notes to `CHANGELOG.md` before pushing the tag** — the changelog is the source of truth
 for the GitHub Release body.
 
