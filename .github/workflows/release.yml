@@ -240,7 +240,7 @@ jobs:
       - name: Verify signatures and write latest.json
         run: |
           pubkey="$(node -p 'require("./src-tauri/tauri.conf.json").plugins.updater.pubkey')"
-          if [ "$GITHUB_EVENT_NAME" != "push" ]; then pubkey="$(cat "$RUNNER_TEMP/test.key.pub")"; fi
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then true; fi
           node scripts/release/cli.mjs manifest release "$VERSION" .github/release-body.md "$pubkey"
           cp .github/release-body.md release/RELEASE_NOTES.md
 
