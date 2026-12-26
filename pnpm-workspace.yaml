@@ -13,9 +13,10 @@ overrides:
   # Milkdown pulls dompurify ^3.2.5 transitively; force the whole tree to the
   # direct dep's version. The floor started at 3.4.12 (GHSA-c2j3-45gr-mqc4); left
   # there it *held* Milkdown's copy at 3.4.12 while the direct dep moved on, past
-  # GHSA-55q2-fjhq-7xh7 and GHSA-6688-9rhm-gjv2. DOMPurify is Toril's whole XSS
+  # GHSA-55q2-fjhq-7xh7 and GHSA-6688-9rhm-gjv2. 3.5.2 also covers
+  # GHSA-qm7q-q8h9-jg8q and GHSA-hrxw-jjj6-2g2j. DOMPurify is Toril's whole XSS
   # defense (§3.3) — raise this floor whenever the direct dep moves.
-  dompurify@<3.4.17: 3.4.17
+  dompurify@<3.5.2: 3.5.2
   # postcss arrives transitively twice over — via vite, and via
   # @milkdown/components -> vue -> @vue/compiler-sfc. 8.5.18 fixes
   # GHSA-r28c-9q8g-f849 (path traversal in sourceMappingURL auto-loading leaks

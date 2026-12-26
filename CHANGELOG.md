@@ -11,6 +11,16 @@ GitHub Release notes plus the commits that shipped in it.
 
 ## [Unreleased]
 
+### Security
+- **Updated three libraries with published security advisories. Installed copies of
+  Toril were not exposed to any of them.**
+  - DOMPurify, which cleans untrusted HTML, moves to 3.5.2. The flaws affect a template
+    mode that Toril does not use.
+  - `cookie`, pulled in by Tauri, moves to 0.18.3. The flaw is in encrypted cookies,
+    a part of the library that is not compiled into Toril.
+  - Vite, the development build tool, moves to 6.4.6. The flaw is in its development
+    server, which is not part of the app.
+
 ## [v1.1.3] — 2026-11-26
 
 A security maintenance release. Nothing changes in how Toril edits or saves notes.
