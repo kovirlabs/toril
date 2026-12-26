@@ -79,7 +79,24 @@ days. The wiring is already in place and inert until the secrets exist:
 
 ---
 
-## 3. What the app does with an update
+## 3. Keeping the release workflow safe
+
+The release job holds the updater key, so `release.yml` pins every action to a full
+commit SHA, uses no build caches, and gives secrets only to the step that needs them.
+Keep it that way when editing it.
+
+Pins do not update themselves. To move one, read the action's release notes, then get
+the commit for the new version and update both the SHA and the version comment:
+
+```bash
+gh api repos/tauri-apps/tauri-action/commits/v0.6.2 -q .sha
+```
+
+`trusted-signing-cli` is pinned by version in the same file.
+
+---
+
+## 4. What the app does with an update
 
 Policy lives in `src/update.ts` and is gated by `tests/update.test.ts`.
 
