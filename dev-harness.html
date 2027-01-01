@@ -41,6 +41,11 @@
         // A properties-only note: the body is empty, which must round-trip.
         "/vault/PropertiesOnly.md": "---\ntype: index\ntags:\n  - moc\n---\n",
         // A leading thematic break is NOT front matter — the strip must stay away.
+        // Saved by Toril before v1.1.2, for File → Repair Damaged Notes….
+        "/vault/Damaged.md":
+          "# Damaged\n\nSee \\[\\[Aortic\\_stenosis]] and figure \\[1].\n\n> \\[!tip] Remember\n> The link above.\n\n* \\#my\\_tag\n",
+        "/vault/Notes/DamagedLong.md":
+          "\\[\\[" + "a-very-long-name-without-any-space".repeat(12) + "]]\n\n" + "Line \\[\\[x\\_y]] here\n\n".repeat(24) + "`\\[\\[x]]` stays\n",
         "/vault/NotProperties.md": "---\n\nThis note opens with a rule, not properties.\n\n---\n\nAnd has another.\n",
       };
 
@@ -52,6 +57,7 @@
               name: "Daily", path: "/vault/Notes/Daily", is_dir: true,
               children: [{ name: "2026-08-12.md", path: "/vault/Notes/Daily/2026-08-12.md", is_dir: false, children: [] }],
             },
+            { name: "DamagedLong.md", path: "/vault/Notes/DamagedLong.md", is_dir: false, children: [] },
             { name: "Ideas.md", path: "/vault/Notes/Ideas.md", is_dir: false, children: [] },
           ],
         },
@@ -62,6 +68,7 @@
             { name: "Toril.md", path: "/vault/Projects/Toril.md", is_dir: false, children: [] },
           ],
         },
+        { name: "Damaged.md", path: "/vault/Damaged.md", is_dir: false, children: [] },
         { name: "NotProperties.md", path: "/vault/NotProperties.md", is_dir: false, children: [] },
         { name: "Properties.md", path: "/vault/Properties.md", is_dir: false, children: [] },
         { name: "PropertiesJson.md", path: "/vault/PropertiesJson.md", is_dir: false, children: [] },
@@ -277,7 +284,21 @@
           return { path, content: FILES[path] };
         },
         save_file: ({ path, content }) => { FILES[path] = content; return null; },
-        merge_external: () => ({ outcome: "unchanged" }),
+        merge_external: ({ path, base, mine }) => {
+          const theirs = FILES[path];
+          if (theirs === undefined) return { outcome: "missing", content: null, theirs: null };
+          if (theirs === base) return { outcome: "unchanged", content: null, theirs: null };
+          return { outcome: mine === base ? "theirsOnly" : "conflict", content: null, theirs };
+        },
+        find_repair_candidates: () => ({
+          paths: Object.keys(FILES).filter((p) => /\\[[_#=]/.test(FILES[p])).sort(),
+          skipped: [],
+        }),
+        repair_note: ({ path, expected, content }) => {
+          if (FILES[path] !== expected) return false;
+          FILES[path] = content;
+          return true;
+        },
         index_vault: () => indexStats(),
         index_paths: () => indexStats(),
         search_vault: ({ args }) => searchFiles(args),

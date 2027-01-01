@@ -1417,6 +1417,144 @@ body {
   font-size: var(--text-xs);
 }
 
+/* ---- Repair dialog -------------------------------------------------------- */
+.repair-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-dialog);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-4);
+  background: rgb(0 0 0 / 35%);
+}
+
+/* A column whose list scrolls, so the buttons stay in view (§12b rule 4). */
+.repair-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 44rem;
+  min-width: 0;
+  max-width: 100%;
+  max-height: 100%;
+  padding: var(--sp-5);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--chrome-raised);
+  box-shadow: var(--shadow-dialog);
+  color: var(--fg);
+  font-size: var(--text-sm);
+}
+
+.repair-dialog h2 {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--text-base);
+}
+
+.repair-dialog p {
+  margin: 0 0 var(--sp-2);
+}
+
+.repair-blurb,
+.repair-count {
+  color: var(--muted);
+}
+
+.repair-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.repair-problems {
+  flex: 0 0 auto;
+  max-height: 30%;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.repair-problems ul {
+  margin: 0 0 var(--sp-2);
+  padding-left: var(--sp-5);
+}
+
+.repair-note {
+  padding: var(--sp-2) 0;
+  border-top: 1px solid var(--border);
+}
+
+.repair-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--target);
+}
+
+.repair-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.repair-count {
+  flex: 0 0 auto;
+}
+
+.repair-note del,
+.repair-note ins {
+  display: block;
+  padding: 0 var(--sp-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+  text-decoration: none;
+  white-space: pre-wrap;
+}
+
+.repair-note del {
+  color: var(--muted);
+}
+
+.repair-note del::before {
+  content: "- ";
+}
+
+.repair-note ins {
+  margin-bottom: var(--sp-1);
+  background: var(--code-bg);
+}
+
+.repair-note ins::before {
+  content: "+ ";
+}
+
+.repair-buttons {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+  gap: var(--sp-2);
+  padding-top: var(--sp-4);
+}
+
+.repair-buttons button {
+  min-height: var(--target);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--chrome-raised);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.repair-buttons .repair-primary {
+  border-color: var(--accent);
+}
+
+.repair-buttons button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* ---- Vault search panel -------------------------------------------------- */
 /* The rail's third tab. Unlike Outline and History it owns an input, so it is
    the one panel whose head must stay put while its results scroll. */

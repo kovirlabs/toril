@@ -24,7 +24,7 @@
 | `^block_id` at the end of a line | `^block\_id` | yes |
 | `figure [1]`, `snake_case`, `~3 cm` | `figure \[1]`, `snake\_case`, `\~3 cm` | no: it looks the same in Obsidian |
 | `$a_b$` | `$a\_b$` | no: `\_` is also real LaTeX, so the original cannot be known |
-| `$\{x\}$` | `${x}$` | no: the characters are gone. See "Found while planning" |
+| `$\{x\}$` | `${x}$` | no: the characters are gone |
 
 The old version never escaped the closing `]]`. `\[\[Note\]\]` was therefore typed by a person, and is left alone.
 
@@ -67,16 +67,16 @@ export function repairBody(body: string, same: (candidate: string) => boolean): 
 export function repairNote(editor: Editor, file: string): string;
 ```
 
-- [ ] **Step 1: Write the failing tests**, on the real parser (`useCanonical` with commonmark, gfm and emoji, as in `tests/roundtrip.test.ts`):
+- [x] **Step 1: Write the failing tests**, on the real parser (`useCanonical` with commonmark, gfm and emoji, as in `tests/roundtrip.test.ts`):
   - every "yes" row of the table: `repairNote(saved) === written`;
   - every "no" row, `\[\[Note\]\]`, inline code, a fenced block, an indented block and an HTML block: `repairNote(x) === x`;
   - a file with CRLF, a BOM, front matter containing `"\[\[Note]]"`, trailing spaces and `*` bullets: only the damaged link in the body changes;
   - `repairNote(repairNote(x)) === repairNote(x)` for all of the above;
   - 200 random notes assembled from the table's rows and ordinary text: the result parses to the same document, and is the input with characters removed.
-- [ ] **Step 2: Run** `node_modules/.bin/vitest run tests/repair.test.ts`. Expected: FAIL, `repairNote` is not defined.
-- [ ] **Step 3: Implement.** Match damaged spans line by line with the code-span and fence tracking already in `escapes.ts`. Inside a span, candidates are `\` before `[`, `_`, `~`, `<`, `*`, `&`, `#`, `=` and the `<…>` autolink pair; never `\|`. Verify all of them together first (one parse), then bisect.
-- [ ] **Step 4: Run** the new file, then the whole suite. Expected: PASS, with no change to `tests/escapes.test.ts`.
-- [ ] **Step 5: Commit** `feat(repair): find and undo escaped Obsidian syntax`.
+- [x] **Step 2: Run** `node_modules/.bin/vitest run tests/repair.test.ts`. Expected: FAIL, `repairNote` is not defined.
+- [x] **Step 3: Implement.** Match damaged spans line by line with the code-span and fence tracking already in `escapes.ts`. Inside a span, candidates are `\` before `[`, `_`, `~`, `<`, `*`, `&`, `#`, `=` and the `<…>` autolink pair; never `\|`. Verify all of them together first (one parse), then bisect.
+- [x] **Step 4: Run** the new file, then the whole suite. Expected: PASS, with no change to `tests/escapes.test.ts`.
+- [x] **Step 5: Commit** `feat(repair): find and undo escaped Obsidian syntax`.
 
 ### Task 2: Find the files, and write one safely
 
@@ -103,11 +103,11 @@ export function findRepairCandidates(): Promise<{ paths: string[]; skipped: Skip
 export function repairNoteOnDisk(path: string, expected: string, content: string): Promise<boolean>;
 ```
 
-- [ ] **Step 1: Write the failing crate tests.** `vaultsearch`: finds a note holding `\[`; ignores `.trash/`, a linked note and an empty index; `allows_write` is false for a link, for `../x.md` and for a path that is not indexed. `fsatomic`: writes when the bytes match; returns `false` and leaves the file untouched when one byte differs; a missing file is an error and is not created; mode `0600` is kept.
-- [ ] **Step 2: Run** `cargo test -p vaultsearch -p fsatomic`. Expected: FAIL to compile, functions missing.
-- [ ] **Step 3: Implement.** `find_repair_candidates` rebuilds the index first, so it never works from old text; needles are `\[`, `\_`, `\#`, `\=`. `repair_note` checks `allows_write`, calls `snapshots::snapshot_existing` and returns its error, then `write_if_unchanged`, then `snapshot_on_save`. Note in `CLAUDE.md` §5 that a very small gap remains between check and rename, and that `docstore` (Phase 1) takes this function over.
-- [ ] **Step 4: Run** the crate tests, `cargo test --workspace`, fmt and clippy. Expected: PASS.
-- [ ] **Step 5: Commit** `feat(repair): find candidates and write only unchanged notes`.
+- [x] **Step 1: Write the failing crate tests.** `vaultsearch`: finds a note holding `\[`; ignores `.trash/`, a linked note and an empty index; `allows_write` is false for a link, for `../x.md` and for a path that is not indexed. `fsatomic`: writes when the bytes match; returns `false` and leaves the file untouched when one byte differs; a missing file is an error and is not created; mode `0600` is kept.
+- [x] **Step 2: Run** `cargo test -p vaultsearch -p fsatomic`. Expected: FAIL to compile, functions missing.
+- [x] **Step 3: Implement.** `find_repair_candidates` rebuilds the index first, so it never works from old text; needles are `\[`, `\_`, `\#`, `\=`. `repair_note` checks `allows_write`, calls `snapshots::snapshot_existing` and returns its error, then `write_if_unchanged`, then `snapshot_on_save`. Note in `CLAUDE.md` §5 that a very small gap remains between check and rename, and that `docstore` (Phase 1) takes this function over.
+- [x] **Step 4: Run** the crate tests, `cargo test --workspace`, fmt and clippy. Expected: PASS.
+- [x] **Step 5: Commit** `feat(repair): find candidates and write only unchanged notes`.
 
 ### Task 3: The dialog
 
@@ -149,18 +149,15 @@ Versions before 1.1.2 could break Obsidian links when saving.
 
 Afterwards: "11 notes repaired.", any that were not and why, and **Undo**.
 
-- [ ] **Step 1: Write the failing tests** with fake dependencies: nothing is written before the button is pressed; unticked notes are not written; no damage shows "No damaged notes found."; a note with unsaved edits is left out and named, also when the edit happens while the dialog is open; `write` returning `false` or throwing is reported and the rest continue; Undo calls `write` with the two contents swapped, for repaired notes only; note text containing `<img onerror>` is shown as text; Cancel stops a scan in progress; Escape closes, and focus returns.
-- [ ] **Step 2: Run** the file. Expected: FAIL, module missing.
-- [ ] **Step 3: Implement.** Yield to the window between notes and show progress. A repair only removes characters within lines, so compare line by line; `lineDiff` is not needed. Show the first 20 changed lines of a note, then "and N more". With no folder open, the status bar says "Open a folder first."
-- [ ] **Step 4: Drive it** in the harness, with damaged notes added to its fixtures. Repair, Undo, and check that an open tab without edits shows the new text and is not marked as edited. Measure for overlap at 600, 760 and 1280 px (`CLAUDE.md` §12b).
-- [ ] **Step 5: Time it** on a generated folder of 2,000 notes, 200 of them damaged, and write the number in the pull request.
-- [ ] **Step 6: Docs.** `CHANGELOG.md`; tick H1 in `ROADMAP.md`; `CLAUDE.md` §4, §5 and §8; a section I in `docs/ON-DEVICE-VERIFICATION.md` (repair a **copy** of a real vault, open it in Obsidian, check the links, Undo).
-- [ ] **Step 7: Run everything, commit** `feat(repair): review and repair damaged notes`, then the independent review.
+- [x] **Step 1: Write the failing tests** with fake dependencies: nothing is written before the button is pressed; unticked notes are not written; no damage shows "No damaged notes found."; a note with unsaved edits is left out and named, also when the edit happens while the dialog is open; `write` returning `false` or throwing is reported and the rest continue; Undo calls `write` with the two contents swapped, for repaired notes only; note text containing `<img onerror>` is shown as text; Cancel stops a scan in progress; Escape closes, and focus returns.
+- [x] **Step 2: Run** the file. Expected: FAIL, module missing.
+- [x] **Step 3: Implement.** Yield to the window between notes and show progress. A repair only removes characters within lines, so compare line by line; `lineDiff` is not needed. Show the first 20 changed lines of a note, then "and N more". With no folder open, the status bar says "Open a folder first."
+- [x] **Step 4: Drive it** in the harness, with damaged notes added to its fixtures. Repair, Undo, and check that an open tab without edits shows the new text and is not marked as edited. Measure for overlap at 600, 760 and 1280 px (`CLAUDE.md` §12b).
+- [x] **Step 5: Time it** on a generated folder of 2,000 notes, 200 of them damaged, and write the number in the pull request.
+- [x] **Step 6: Docs.** `CHANGELOG.md`; tick H1 in `ROADMAP.md`; `CLAUDE.md` §4, §5 and §8; a section I in `docs/ON-DEVICE-VERIFICATION.md` (repair a **copy** of a real vault, open it in Obsidian, check the links, Undo).
+- [x] **Step 7: Run everything, commit** `feat(repair): review and repair damaged notes`, then the independent review.
 
-## Found while planning: saving still damages some LaTeX math
+## Found while planning: saving damaged LaTeX math
 
-Not part of H1. Editing and saving a note with the current version removes the backslash from
-`\{`, `\}`, `\,`, `\%` and `\|` inside `$…$`, and turns `\\` in the middle of a line into `\`.
-`$\{1, 2\}$` is saved as `${1, 2}$`. Markdown reads those backslashes as escapes, and Toril has
-no notion of math. It is recorded as H0b in `ROADMAP.md`. The repair cannot bring those
-characters back; version history can, where it has an earlier copy.
+Fixed separately and released in v1.2.0 (`ROADMAP.md`, H0c). The repair cannot bring lost
+backslashes back; version history can, where it has an earlier copy.

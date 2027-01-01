@@ -7,7 +7,7 @@ import "./styles.css";
 import { editorViewCtx, type Editor } from "@milkdown/kit/core";
 import { copyAsRichText } from "./editor/copy";
 import { type CaretSnapshot, caretOf, createEditor, resetHistory } from "./editor/milkdown";
-import { docToMarkdown, markdownToDoc } from "./editor/serializer";
+import { docToMarkdown, markdownToDoc, repairNote } from "./editor/serializer";
 import { docToHtml, htmlToDoc } from "./editor/html-serializer";
 import type { FrontMatter, SplitFile } from "./editor/frontmatter";
 import { joinFrontMatter, splitFrontMatter } from "./editor/frontmatter";
@@ -40,7 +40,9 @@ import {
   openFile,
   openExternal,
   indexPaths,
+  findRepairCandidates,
   indexVault,
+  repairNoteOnDisk,
   searchVault,
   openFolder,
   pickFileToOpen,
@@ -118,6 +120,7 @@ import {
 import { Rail } from "./ui/rail";
 import { attachResizer, initResizeHandle, syncHandleValue } from "./ui/resizer";
 import { SearchBar } from "./ui/search";
+import { RepairDialog } from "./ui/repair";
 import { SearchPanel } from "./ui/searchpanel";
 import { Sidebar } from "./ui/sidebar";
 import { StatusBar } from "./ui/statusbar";
@@ -1434,6 +1437,38 @@ async function doExportRtf(): Promise<void> {
 
 // ---- Clipboard image paste -------------------------------------------------
 
+let repairDialog: RepairDialog | null = null;
+
+/** File → Repair Damaged Notes… (ROADMAP H1). Writes nothing until asked to. */
+async function doRepairNotes(): Promise<void> {
+  if (!workspaceRoot) {
+    setStatus("Open a folder first.");
+    return;
+  }
+  repairDialog ??= new RepairDialog({
+    find: findRepairCandidates,
+    read: async (path) => (await openFile(path)).content,
+    repair: (content) => (editor ? repairNote(editor, content) : content),
+    write: async (path, expected, content) => {
+      const written = await repairNoteOnDisk(path, expected, content);
+      // Show the new text in an open tab now, rather than when the watcher says.
+      // The note is already written, so trouble here must not report it as failed.
+      const tab = tabs.byPath(path);
+      if (written && tab) await reconcile(tab).catch(() => {});
+      return written;
+    },
+    hasUnsavedEdits: (path) => {
+      const tab = tabs.byPath(path);
+      return tab !== undefined && (tab.dirty || tab.diverged !== null);
+    },
+    label: (path) =>
+      workspaceRoot && path.startsWith(workspaceRoot)
+        ? path.slice(workspaceRoot.length).replace(/^[\\/]/, "")
+        : path,
+  });
+  await repairDialog.open();
+}
+
 /**
  * Persist a pasted image beside the active document and return the relative
  * `src` for the editor to link (§6). Requires the document to be saved — the
@@ -2053,6 +2088,7 @@ const ACTIONS: Record<string, () => void> = {
   menu_export_html: () => void doExportHtml(),
   menu_export_rtf: () => void doExportRtf(),
   menu_copy_rich: () => doCopyRich(),
+  menu_repair_notes: () => void doRepairNotes(),
   menu_find: () => searchBar?.open(),
   menu_about: () => void showAbout(),
 };

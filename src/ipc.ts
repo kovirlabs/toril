@@ -665,3 +665,20 @@ export function searchVault(args: SearchArgs): Promise<SearchResults> {
 export function indexPaths(paths: string[]): Promise<IndexStats> {
   return invoke<IndexStats>("index_paths", { paths });
 }
+
+/**
+ * The notes in the open folder that Toril before v1.1.2 might have damaged, read
+ * from disk now, and those that could not be read. Most of them turn out fine;
+ * `repairNote` (serializer.ts) decides.
+ */
+export function findRepairCandidates(): Promise<{ paths: string[]; skipped: SkippedFile[] }> {
+  return invoke<{ paths: string[]; skipped: SkippedFile[] }>("find_repair_candidates");
+}
+
+/**
+ * Write a repaired note, keeping its current text in version history first.
+ * `false` means the file no longer holds `expected`, and nothing was written.
+ */
+export function repairNoteOnDisk(path: string, expected: string, content: string): Promise<boolean> {
+  return invoke<boolean>("repair_note", { path, expected, content });
+}
