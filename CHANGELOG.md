@@ -19,7 +19,8 @@ GitHub Release notes plus the commits that shipped in it.
   the notes you leave ticked are changed, and you can undo it. The old text is also kept in
   version history.
 
-  Notes with unsaved edits are left out. Math that lost its backslashes cannot be repaired.
+  Notes with unsaved edits are left out. Math that lost its backslashes cannot be repaired, and
+  custom task markers (`- \[/]`) and inline footnotes (`^\[…]`) are not covered.
 
 ## [v1.2.0] — 2027-01-01
 

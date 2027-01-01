@@ -497,7 +497,7 @@ frontend never touches the filesystem directly; it asks via `invoke()`.
 | `index_vault` | `path` | `IndexStats` | Read every note in `path` into the **in-memory** search index, replacing what was there (`crates/vaultsearch`, ROADMAP II.6). The one slow call in this group — it reads the whole vault — so the frontend runs it after the first paint, not in front of it. Returns `{ files, bytes, skipped }`: `bytes` is what the in-memory design costs, and `skipped` names every file deliberately not indexed (too large, not UTF-8, unreadable) rather than dropping it silently |
 | `search_vault` | `args` | `SearchResults` | Search the indexed folder. `args` carries the pattern and three flags (`caseSensitive`, `wholeWord`, `regex`) and **nothing else — the result caps are the backend's**, so a search box cannot ask for a million rows. A malformed regular expression is an ordinary error carrying the engine's message. Lines come back **pre-split into matched/unmatched runs, never as offsets**: Rust counts bytes and JS counts UTF-16 code units, so an offset crossing this boundary is a chance to highlight half a character |
 | `index_paths` | `paths` | `IndexStats` | Bring `paths` up to date after a `workspace:change`. Each is resolved against **disk**, not trusted from the event: a file is re-read, a directory is walked (the landing half of a folder rename arrives as one event naming the folder and nothing inside it), and a path that is gone takes its **whole subtree** out — a vanished path gives no way to tell whether it was one note or the folder that held a hundred |
-| `find_repair_candidates` | — | `{ paths, skipped }` | Re-reads the open folder into the index and lists the notes that *might* hold pre-v1.1.2 damage. Runs off the main thread. The frontend's `repairNote` decides which do |
+| `find_repair_candidates` | `folder` | `{ paths, skipped }` | Re-reads the open folder into the index and lists the notes that *might* hold pre-v1.1.2 damage. Runs off the main thread. The frontend's `repairNote` decides which do |
 | `repair_note` | `path, expected, content` | `bool` | Stricter than `save_file`: the path must be an indexed note inside the open folder and not a link; the current text must reach version history **first**, or nothing is written; and `fsatomic::write_if_unchanged` writes only while the file still holds `expected` (`false` otherwise). A very small gap remains between that check and the rename. Phase 1's `docstore` takes this over |
 
 > **There is deliberately no `get_api_key`, and there must never be one.**
@@ -576,7 +576,9 @@ frontend never touches the filesystem directly; it asks via `invoke()`.
 > to the same document. It **edits the original text and never re-serializes it**, so a repaired
 > note is not also reformatted. A span is repaired whole or not at all. Left alone on purpose:
 > prose escapes such as `snake\_case` (they look the same), anything in math (`\_` may be real
-> LaTeX) and `\[\[Note\]\]` (the old version never escaped the closer, so a person did).
+> LaTeX) and `\[\[Note\]\]` (the old version never escaped the closer, so a person did), and a span with a
+> bare `_` (the old version escaped them all). Not repaired: custom task markers such as `- \[/]`,
+> inline footnotes `^\[…]`, and Dataview and Templater syntax.
 >
 > **Sidebar file operations (Movement II.12).** `crates/fileops` holds the rules —
 > name validation, vault containment, refusing to clobber — and `commands/entries.rs`

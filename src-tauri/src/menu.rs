@@ -163,7 +163,8 @@ fn build_with_recent<R: Runtime>(app: &AppHandle<R>, recent: &[String]) -> tauri
         .build(app)?;
     let export_rtf = MenuItemBuilder::with_id("menu_export_rtf", "Export &RTF…").build(app)?;
 
-    let repair = MenuItemBuilder::with_id("menu_repair_notes", "Repair &Damaged Notes…").build(app)?;
+    let repair =
+        MenuItemBuilder::with_id("menu_repair_notes", "Repair &Damaged Notes…").build(app)?;
 
     // Open Recent. Built even when empty, carrying a single disabled "No recent
     // files" row: a submenu that vanishes on a fresh install teaches the user it

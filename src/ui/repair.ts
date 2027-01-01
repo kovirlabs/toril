@@ -95,7 +95,10 @@ export class RepairDialog {
   constructor(private readonly deps: RepairDeps) {
     this.status.setAttribute("role", "status");
     for (const button of [this.cancel, this.action]) button.type = "button";
-    this.action.addEventListener("click", () => this.onAction());
+    this.action.addEventListener("click", (e) => {
+      // Undo appears where Repair was, perhaps before a double-click is over.
+      if (e.detail <= 1) this.onAction();
+    });
     this.cancel.addEventListener("click", () => {
       if (this.writing) this.stopped = true;
       else this.close();
@@ -220,7 +223,7 @@ export class RepairDialog {
     this.problem("Left out, because of unsaved edits. Save first, then try again:", names(unsaved));
     this.problem("These could not be checked:", names(unread));
     if (changes.length === 0) {
-      this.say(unsaved.length + unread.length === 0 ? "No damaged notes found." : "No other damaged notes found.");
+      this.say(unsaved.length === 0 ? "No damaged notes found." : "No other damaged notes found.");
       this.cancel.textContent = "Close";
       return;
     }
@@ -265,10 +268,16 @@ export class RepairDialog {
 
   private async repair(changes: readonly Change[]): Promise<void> {
     const done = await this.writeAll(changes, "Repairing", "repaired");
-    if (done.length === 0) return;
+    this.offerUndo(done.map(({ path, before, after }) => ({ path, before: after, after: before })));
+  }
+
+  private offerUndo(back: readonly Change[]): void {
+    if (back.length === 0) return;
     this.offer("Undo", () => {
-      const back = done.map(({ path, before, after }) => ({ path, before: after, after: before }));
-      void this.writeAll(back, "Putting back", "put back");
+      void this.writeAll(back, "Putting back", "put back").then((done) => {
+        // Stopped halfway, or a note had unsaved edits: the rest can still go.
+        this.offerUndo(back.filter((change) => !done.includes(change)));
+      });
     });
   }
 

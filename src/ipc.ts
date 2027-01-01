@@ -671,8 +671,8 @@ export function indexPaths(paths: string[]): Promise<IndexStats> {
  * from disk now, and those that could not be read. Most of them turn out fine;
  * `repairNote` (serializer.ts) decides.
  */
-export function findRepairCandidates(): Promise<{ paths: string[]; skipped: SkippedFile[] }> {
-  return invoke<{ paths: string[]; skipped: SkippedFile[] }>("find_repair_candidates");
+export function findRepairCandidates(folder: string): Promise<{ paths: string[]; skipped: SkippedFile[] }> {
+  return invoke<{ paths: string[]; skipped: SkippedFile[] }>("find_repair_candidates", { folder });
 }
 
 /**

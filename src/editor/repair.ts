@@ -17,9 +17,11 @@ import { mathRanges } from "./math";
 // What may precede a block's own text: quote and list markers.
 const PREFIX = String.raw`^(?:[ \t>]|[-+*][ \t]|\d{1,9}[.)][ \t])*`;
 
+// The opening brackets may be intact: the old version left them alone when an
+// emoji followed a space later in the link, but escaped the rest.
 // An escaped closer or a second opener ends the search, so one unfinished link
 // cannot swallow the next one.
-const LINK = /\\\[\\\[(?:\\[^[\]]|\\\[(?!\\\[)|\[(?!\[)|[^\\[\]]|\](?!\]))*\]\]+/g;
+const LINK = /(?:\\\[\\\[|\[\[)(?:\\[^[\]]|\\\[(?!\\\[)|\[(?!\[)|[^\\[\]]|\](?!\]))*\]\]+/g;
 const CALLOUT = new RegExp(String.raw`(?<=${PREFIX}>[ \t>]*)\\\[!(?:\\[_~*&]|[^\\[\]])+\]`, "g");
 // A tag needs a character that is not a digit; `\#1` is just "number one".
 const TAG_AT_START = new RegExp(String.raw`(?<=${PREFIX})\\#(?=[\p{N}\\/-]*[\p{L}_])(?:\\_|[\p{L}\p{N}_/-])+`, "gu");
@@ -28,8 +30,11 @@ const HIGHLIGHT = new RegExp(String.raw`(?<=${PREFIX})\\==(?:\\.|[^\\=])+==`, "g
 const BLOCK_ID = /(?<=^|\s)\^(?:\\_|[A-Za-z0-9_-])+(?=\s*$)/g;
 const DAMAGED = [LINK, CALLOUT, TAG_AT_START, TAG, HIGHLIGHT, BLOCK_ID];
 
-/** What the old version escaped. `\|` is not here: a table cell needs it. */
-const ESCAPED = new Set("[_~<*&#=");
+/** What may be unescaped. Not `\|`, which a table cell needs, nor `\\`. */
+const ESCAPED = /[!-/:-@[\]^-`{}~]/;
+
+/** Enough for a note full of examples; this runs once, on request. */
+const MAX_PARSES = 500;
 
 /** Removals inside damaged Obsidian syntax only, outside code and math. */
 export function findDamage(body: string): Candidate[] {
@@ -70,11 +75,14 @@ function scanLine(
       if (slashes % 2 === 1) continue; // the first character is itself escaped
       if (code.some(([s, e]) => s < end && e > start)) continue;
       if (math.some((r) => r.start < offset + end && r.end > offset + start)) continue;
+      // It escaped every underscore outside an address, so a bare one means that
+      // a person typed this.
+      if (/(?<!\\)_/.test(match[0].replace(AUTOLINK, ""))) continue;
       if (spans.some((s) => s.start < end && s.end > start)) continue;
       const drop: number[] = [];
       for (let i = start; i < end; i++) {
         if (line[i] !== "\\") continue;
-        if (ESCAPED.has(line[i + 1])) drop.push(offset + i);
+        if (ESCAPED.test(line[i + 1] ?? "")) drop.push(offset + i);
         i++;
       }
       for (const link of match[0].matchAll(AUTOLINK)) {
@@ -93,5 +101,5 @@ function scanLine(
  * `same` answers whether a changed body still parses to the same document.
  */
 export function repairBody(body: string, same: (candidate: string) => boolean): string {
-  return removeVerified(body, findDamage(body), same);
+  return removeVerified(body, findDamage(body), same, MAX_PARSES);
 }

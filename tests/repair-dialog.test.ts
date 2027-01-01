@@ -77,6 +77,7 @@ describe("RepairDialog", () => {
 
   it("says when there is nothing to repair", async () => {
     disk = { "/v/fine.md": "figure \\[1]" };
+    deps.find = async () => ({ paths: Object.keys(disk), skipped: [{ path: "/v/big.md", reason: "tooLarge" }] });
     await new RepairDialog(deps).open();
     expect(text()).toContain("No damaged notes found.");
     expect(() => button(/Repair/)).toThrow();
@@ -124,6 +125,32 @@ describe("RepairDialog", () => {
     await settled(/1 note put back\./);
     expect(disk).toEqual(before);
     expect(writes).toEqual(["/v/a.md", "/v/a.md"]);
+  });
+
+  it("can finish an undo that was stopped", async () => {
+    const before = { ...disk };
+    await new RepairDialog(deps).open();
+    button(/Repair/).click();
+    await settled(/2 notes repaired\./);
+    const write = deps.write;
+    deps.write = async (...args) => {
+      button(/Stop/).click();
+      return write(...args);
+    };
+    button(/Undo/).click();
+    await settled(/1 note put back\. Stopped/);
+    deps.write = write;
+    button(/Undo/).click();
+    await settled(/1 note put back\.$|1 note put back\.Close/);
+    expect(disk).toEqual(before);
+  });
+
+  it("does not take the second half of a double-click for Undo", async () => {
+    await new RepairDialog(deps).open();
+    button(/Repair/).click();
+    await settled(/2 notes repaired\./);
+    button(/Undo/).dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 2 }));
+    expect(text()).toContain("2 notes repaired.");
   });
 
   it("does not undo over a later change", async () => {

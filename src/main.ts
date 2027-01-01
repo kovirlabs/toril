@@ -1446,7 +1446,7 @@ async function doRepairNotes(): Promise<void> {
     return;
   }
   repairDialog ??= new RepairDialog({
-    find: findRepairCandidates,
+    find: () => findRepairCandidates(workspaceRoot ?? ""),
     read: async (path) => (await openFile(path)).content,
     repair: (content) => (editor ? repairNote(editor, content) : content),
     write: async (path, expected, content) => {

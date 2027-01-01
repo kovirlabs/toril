@@ -18,7 +18,7 @@ use super::search::SearchState;
 use super::snapshots::{history_root, now_ms, snapshot_on_save};
 
 /// Every damaged note holds at least one of these. Most notes that do are fine.
-const NEEDLES: [&str; 4] = [r"\[", r"\_", r"\#", r"\="];
+const NEEDLES: [&str; 8] = [r"\[", r"\_", r"\#", r"\=", r"\~", r"\*", r"\@", r"\`"];
 
 #[derive(Serialize)]
 pub struct RepairCandidates {
@@ -32,10 +32,17 @@ pub struct RepairCandidates {
 ///
 /// Off the main thread, because it reads the whole folder.
 #[tauri::command(async)]
-pub fn find_repair_candidates(state: State<'_, SearchState>) -> Result<RepairCandidates, String> {
+pub fn find_repair_candidates(
+    folder: String,
+    state: State<'_, SearchState>,
+) -> Result<RepairCandidates, String> {
     let root = {
         let index = state.0.lock().map_err(|e| e.to_string())?;
-        index.root().ok_or("No folder is open.")?.to_path_buf()
+        // The index follows a moment after the folder is opened.
+        match index.root() {
+            Some(root) if root == Path::new(&folder) => root.to_path_buf(),
+            _ => return Err("The folder is still loading. Try again in a moment.".into()),
+        }
     };
     let fresh = Index::load(&root).map_err(|e| e.to_string())?;
     let found = RepairCandidates {

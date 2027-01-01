@@ -291,7 +291,7 @@
           return { outcome: mine === base ? "theirsOnly" : "conflict", content: null, theirs };
         },
         find_repair_candidates: () => ({
-          paths: Object.keys(FILES).filter((p) => /\\[[_#=]/.test(FILES[p])).sort(),
+          paths: Object.keys(FILES).filter((p) => /\\[[_#=~*@`]/.test(FILES[p])).sort(),
           skipped: [],
         }),
         repair_note: ({ path, expected, content }) => {

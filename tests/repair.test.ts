@@ -41,6 +41,13 @@ const damaged: Record<string, [string, string]> = {
   tagInLine: ["about #my\\_tag here\n", "about #my_tag here\n"],
   highlight: ["\\==high\\_light== x\n", "==high_light== x\n"],
   blockId: ["Some text ^block\\_id\n", "Some text ^block_id\n"],
+  at: ["\\[\\[user\\@host]]\n", "[[user@host]]\n"],
+  backtick: ["\\[\\[x\\`y]]\n", "[[x`y]]\n"],
+  star: ["\\[\\[a\\*b]]\n", "[[a*b]]\n"],
+  // The old version left the opening brackets alone before "space, emoji".
+  emoji: ["[[Projects 🚀 my\\_plan]]\n", "[[Projects 🚀 my_plan]]\n"],
+  emojiEmbed: ["![[Folder 📁/my\\_img.png]]\n", "![[Folder 📁/my_img.png]]\n"],
+  addressWithUnderscore: ["\\[\\[<https://a.b/c_d>]]\n", "[[https://a.b/c_d]]\n"],
   tagInLink: ["\\[\\[a #b\\_c]]\n", "[[a #b_c]]\n"],
   several: ["\\[\\[A]], \\[\\[B]] and \\[\\[c\\_d]]\n", "[[A]], [[B]] and [[c_d]]\n"],
   besideProse: ["figure \\[1] and \\[\\[A]], snake\\_case\n", "figure \\[1] and [[A]], snake\\_case\n"],
@@ -64,6 +71,11 @@ const intact: Record<string, string> = {
   // Here the brackets really would become a link.
   definition: "\\[\\[Note]]\n\n[Note]: https://a.b\n",
   unfinished: "text \\[\\[figure and [[A]]\n",
+  // The old version escaped every underscore, so a person wrote these.
+  typedLink: "\\[\\[my_note]]\n",
+  typedTag: "\\#my_tag\n",
+  // Without its backslash this would read as `&`.
+  entity: "\\[\\[a \\&amp;]]\n",
   clean: "[[Note]] #my_tag ==x== ^id\n",
   empty: "",
 };
@@ -88,6 +100,11 @@ describe("repairNote", () => {
     const block = (l: string): string => `Para ${l} text.\n\n\`\\[\\[x]]\`\n\n`;
     const long = (l: string): string => block(l).repeat(300);
     expect(repairNote(editor, long("\\[\\[a\\_b]]"))).toBe(long("[[a_b]]"));
+  });
+
+  it("finishes a note full of look-alikes in one go", () => {
+    const note = (l: string): string => `${l}\n\n    \\[\\[x]]\n\ntext\n\n`.repeat(40) + `${l}\n\n`.repeat(60);
+    expect(repairNote(editor, note("\\[\\[a]]"))).toBe(note("[[a]]"));
   });
 
   it("any mix only loses characters and still says the same", () => {
