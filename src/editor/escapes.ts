@@ -54,7 +54,9 @@ export function findCandidates(md: string): Candidate[] {
   // Inside math a backslash is content too, and there can be dozens: each one
   // tried is a parse, and the budget is better spent on the rest of the block.
   let m = 0;
-  return all.filter(({ drop: [at] }) => {
+  return all.filter(({ drop }) => {
+    if (drop.length > 1) return true; // the `<…>` round an address is never content
+    const [at] = drop;
     while (m < math.length && math[m].end <= at) m++;
     return m === math.length || at < math[m].start;
   });

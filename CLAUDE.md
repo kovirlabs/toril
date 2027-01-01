@@ -85,8 +85,10 @@ math lost its backslashes when a note was *loaded*, before saving started. `src/
 the one definition of where math is (`mathRanges`, Obsidian's rules, "not math" when in doubt). A
 micromark extension reads such a span as plain text, and `nodeToMarkdown` takes remark's escapes back
 out of it. Inside math a backslash is content, so `escapes.ts` never touches it. Known limits: `$…$`
-must be on one line, and a `$$` block with text directly above or below still has a line starting
-with `+` read as a list item, and saved with `-`.
+must be on one line. A `$$` block with text directly above or below (a callout title counts) that has
+a line starting with `+` or `-` is still read as a list, so its backslashes are lost and `+` becomes
+`-`. So is one opened mid-line over several lines. Indentation inside `$$` is dropped, and emoji
+shortcodes are still converted. Copying *part* of a formula escapes it, as for any text.
 
 **HTML as a first-class editable format — shipped in v0.1.1-alpha.1.** Open/edit/save `.html`
 WYSIWYG alongside `.md`, motivated by AI assistants emitting rich HTML instead of Markdown. The editor

@@ -7,7 +7,7 @@ import { commonmark } from "@milkdown/kit/preset/commonmark";
 import { gfm } from "@milkdown/kit/preset/gfm";
 import { emoji } from "../src/editor/emoji";
 import { useCanonical } from "../src/editor/canonical";
-import { mathRanges } from "../src/editor/math";
+import { mathRanges, unescapeMath } from "../src/editor/math";
 import { docToMarkdown, markdownToDoc } from "../src/editor/serializer";
 
 async function open(md: string): Promise<Editor> {
@@ -38,6 +38,7 @@ const preserved: Record<string, string> = {
   plusAtLineStart: "$$\na\n+ \\{b\\}\n- c\n= d\n$$\n",
   plusWithoutBackslash: "$$\na\n+ b\n$$\n",
   blankLineInside: "$$\n\\{a\\}\n\n\\{b\\}\n$$\n",
+  textAroundEveryLine: "Given\n$$\n\\{x\\}\n\\, y\n$$\nwe see.\n",
   textBefore: "Given\n$$\n\\{x\\}\n$$\nwe see.\n",
   inList: "- one $\\{x\\}$\n- two\n",
   displayInList: "- one\n\n  $$\n  \\{x\\}\n  + y\n  $$\n",
@@ -60,6 +61,11 @@ const preserved: Record<string, string> = {
   html: "<div>$\\{x\\}$</div>\n",
   entity: "$\\&amp; &lt;$\n",
   comparison: "$a < \\{b\\} > c$\n",
+  addressInBlock: "$$\n\\href{https://x.y/z}{a}\n$$\n",
+  commentInBlock: "$$\n% see https://x.y/z\na\n$$\n",
+  emailInBlock: "$$\n\\text{a@b.co}\n$$\n",
+  addressInline: "$\\href{https://x.y/z}{a}$\n",
+  emailInline: "$\\text{a@b.co}$\n",
   subscripts: "$x_1 + y_1$ and $x_{i}$\n",
   brackets: "$x[1]$\n",
 };
@@ -69,6 +75,11 @@ const prose: Record<string, string> = {
   money: "It costs $5 and then $10.\n",
   moneyWithLink: "From $5 [here](https://a.b) to $10.\n",
   moneyNeedsEscape: "Pay $5 for *this\\* and $10.\n",
+  addressBetween: "It was $5 (see https://shop.com/a) or 6$ there.\n",
+  shell: "curl $BASE https://h.com/$ID\n",
+  emailBetween: "Email $me or bob@x.com for 5$ off\n",
+  notesBetweenDollars: "$$\n\n# Notes\n\nSee https://a.b/c\n\n- [x] done\n\n$$\n",
+  windowsPath: "C:\\\\$a_b$\n",
   code: "`$\\{x\\}$` and $5\n",
   fence: "```\n$$\n\\{x\\}\n$$\n```\n",
   unclosed: "$$\n\n# Heading\n\n- a\n- b\n",
@@ -101,6 +112,25 @@ describe("math", () => {
     });
   }
 
+  // Each of these once grew on every save.
+  it.each(["C:\\\\$a\\_b$", "s/\\\\$/x/ and \\*y$", "\\\\$5 and \\\\$x\\_y$", "$$\nwww.x.com\n$$", "www.h.com?$a[b]", "www.$[[", "$$http://h.😀\n$$", "* |\n$$\n=\n$$"])(
+    "settles after one save: %s",
+    async (md) => {
+      const editor = await open(md);
+      const once = docToMarkdown(editor);
+      markdownToDoc(editor, once);
+      expect(docToMarkdown(editor)).toBe(once);
+      await editor.destroy();
+    },
+  );
+
+  it("saves one very long line of formulas quickly", () => {
+    const line = "`a` $\\\\{x\\\\}$ ".repeat(2000);
+    const start = performance.now();
+    expect(unescapeMath(line)).toBe("`a` $\\{x\\}$ ".repeat(2000));
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
   it("shows the backslash, and saves one that was typed", async () => {
     const editor = await open("a\n");
     editor.action((ctx) => {
@@ -130,7 +160,7 @@ describe("math", () => {
   });
 
   it("any mix of math and prose is stable, and its math is untouched", async () => {
-    const pieces = ["$\\{a_1\\}$", "$a \\\\ b$", "$50\\%$", "[[n_1]]", "$5", "plain", "`$\\{`", "*em*", "x\\_y", "$a*b$", "[1]", "\\$", "$\\$4$", "$\\{www.a.co\\}$", "| x"];
+    const pieces = ["$\\{a_1\\}$", "$a \\\\ b$", "$50\\%$", "[[n_1]]", "$5", "plain", "`$\\{`", "*em*", "x\\_y", "$a*b$", "[1]", "\\$", "$\\$4$", "$\\{www.a.co\\}$", "| x", "https://h.co/$q", "a@b.co", "\\\\$", "$\\href{https://x.y}{a}$"];
     let seed = 7;
     const next = (n: number): number => (seed = (seed * 48271) % 2147483647) % n;
     const editor = await open("x\n");

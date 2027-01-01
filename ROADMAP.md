@@ -603,7 +603,8 @@ reads. None is glamorous; all of them are what a heavy daily user hits first.
   backslash, `\\` in the middle of a line became `\`, and a line starting with `+` in a `$$`
   block was saved with `-`. Preservation only; rendering stays branch 14.
   - *Gate:* `tests/math.test.ts`.
-  - *Open:* the two limits in CLAUDE.md §0.
+  - *Open:* the limits in CLAUDE.md §0. An address holding `\$` and an emoji, right after a
+    dollar, still grows on every save, like the `\` in an address noted under H0.
 
 - [ ] **H1. `feat/repair-escaped-syntax`** — a vault-wide, **explicit** action that finds
   notes damaged by pre-H0 saves (`\[\[`, `!\[\[`, `> \[!`) and repairs them. It shows the
