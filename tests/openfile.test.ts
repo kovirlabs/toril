@@ -10,6 +10,9 @@ import {
   formatForPath,
   openFailure,
   readForOpen,
+  refusal,
+  renameRefusal,
+  saveRefusal,
 } from "../src/openfile";
 
 const MESSAGE = "Toril can't edit config.yaml yet. It opens .md, .markdown and .html files.";
@@ -56,6 +59,37 @@ describe("openFailure", () => {
     expect(openFailure(new UnsupportedFileError("/v/config.yaml"))).toBe(MESSAGE);
     expect(openFailure(new Error("no"))).toBe("Open failed: no");
     expect(openFailure("No such file")).toBe("Open failed: No such file"); // how Rust rejects
+  });
+});
+
+describe("names Toril would not open again", () => {
+  // Saving or renaming to one of these worked, and the note was then gone at the
+  // next start: not reopened, and not listed in the files pane.
+  it.each(["/v/mynote", "/v/notes.txt", "C:\\v\\config.yaml"])("does not save as %s", (path) => {
+    expect(saveRefusal(path)).toBe("Not saved. Use a name ending in .md, .markdown, .html or .htm.");
+  });
+
+  it("saves as anything it can open", () => {
+    for (const path of ["/v/a.md", "/v/a.HTM"]) expect(saveRefusal(path)).toBeNull();
+  });
+
+  it("does not rename a note to one", () => {
+    expect(renameRefusal("/v/a.md", "Ideas")).toMatch(/ending in/);
+    expect(renameRefusal("/v/a.md", "Ideas.txt")).toMatch(/ending in/);
+    expect(renameRefusal("/v/a.md", " Ideas.markdown ")).toBeNull();
+  });
+
+  it("does not rename Markdown to HTML, which would be read as HTML", () => {
+    expect(renameRefusal("/v/a.md", "a.html")).toMatch(/Save As/);
+    expect(renameRefusal("/v/a.htm", "a.html")).toBeNull();
+  });
+});
+
+describe("refusal", () => {
+  it("covers several files in one message, each once", () => {
+    expect(refusal(["/v/a.txt", "/v/b.yaml", "/v/a.txt"])).toBe(
+      "Toril can't edit a.txt, b.yaml yet. It opens .md, .markdown and .html files.",
+    );
   });
 });
 

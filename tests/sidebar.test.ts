@@ -213,7 +213,7 @@ describe("renaming", () => {
     typeAndConfirm(field(container), "renamed.md");
     await settle();
 
-    expect(onRename).toHaveBeenCalledWith("/vault/note.md", "renamed.md");
+    expect(onRename).toHaveBeenCalledWith("/vault/note.md", "renamed.md", false);
   });
 
   it("treats an unchanged name as a cancel, not a rename", async () => {

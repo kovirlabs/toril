@@ -13,11 +13,36 @@ import type { DocFormat } from "./ui/tabs";
 
 /** A file Toril has no safe editor for. The message is for the user. */
 export class UnsupportedFileError extends Error {
-  constructor(path: string) {
-    const name = path.split(/[\\/]/).pop() || path;
-    super(`Toril can't edit ${name} yet. It opens .md, .markdown and .html files.`);
+  constructor(readonly path: string) {
+    super(refusal([path]));
     this.name = "UnsupportedFileError";
   }
+}
+
+/** Why `paths` were not opened. */
+export function refusal(paths: readonly string[]): string {
+  const names = new Set(paths.map((path) => path.split(/[\\/]/).pop() || path));
+  return `Toril can't edit ${[...names].join(", ")} yet. It opens .md, .markdown and .html files.`;
+}
+
+const USABLE = "Use a name ending in .md, .markdown, .html or .htm.";
+
+/**
+ * Why a document may not be saved as `path`, or null if it may. Toril would not
+ * open the file again, so the note would seem to be lost at the next start.
+ */
+export function saveRefusal(path: string): string | null {
+  return formatForPath(path) === null ? `Not saved. ${USABLE}` : null;
+}
+
+/** Why the note at `path` may not be renamed to `newName`, or null if it may. */
+export function renameRefusal(path: string, newName: string): string | null {
+  const before = formatForPath(path);
+  const after = formatForPath(newName.trim());
+  if (before === null || before === after) return null;
+  if (after === null) return USABLE;
+  // A rename changes the name and not the text inside.
+  return "Renaming does not convert a note. Use File → Save As.";
 }
 
 /** The editor format for `path`, or null if Toril has no safe editor for it. */
@@ -45,7 +70,7 @@ export function openFailure(error: unknown): string {
 /**
  * A crash journal from an older version can hold a file Toril should never have
  * opened. Its text comes back as an unsaved document: nothing typed is lost, and
- * no save can put it over the original.
+ * saving asks for a name, which cannot be the original's (`saveRefusal`).
  */
 export function detachUnsupported(entry: RecoveryEntry): RecoveryEntry {
   if (entry.path === null || formatForPath(entry.path) !== null) return entry;

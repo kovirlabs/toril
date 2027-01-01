@@ -35,7 +35,7 @@ export interface SidebarCallbacks {
   /** Create a folder called `name` in `parent`. */
   onCreateFolder?(parent: string, name: string): Promise<void>;
   /** Rename the entry at `path` to `newName`, in the same parent. */
-  onRename?(path: string, newName: string): Promise<void>;
+  onRename?(path: string, newName: string, isDir: boolean): Promise<void>;
   /** Delete (soft, to trash) the entry at `path`. */
   onDelete?(path: string, isDir: boolean): void;
   /** A note name not already taken in `dir`, to pre-fill the field with. */
@@ -50,7 +50,7 @@ interface EditState {
   /** Container the new entry goes in (create), or the entry's parent (rename). */
   dir: string;
   /** The entry being renamed. Absent for creates. */
-  target?: { path: string; name: string };
+  target?: { path: string; name: string; is_dir: boolean };
   /** Current field text, so a re-open after a rejected name keeps it. */
   value: string;
   error: string | null;
@@ -282,7 +282,7 @@ export class Sidebar {
       entries.push({
         label: "Rename…",
         onSelect: () =>
-          this.beginEdit({ kind: "rename", dir, target: { path: node.path, name: node.name } }),
+          this.beginEdit({ kind: "rename", dir, target: { path: node.path, name: node.name, is_dir: node.is_dir } }),
       });
     }
     if (this.cb.onDelete) {
@@ -321,7 +321,7 @@ export class Sidebar {
             this.beginEdit({
               kind: "rename",
               dir: parentDir(node.path),
-              target: { path: node.path, name: node.name },
+              target: { path: node.path, name: node.name, is_dir: node.is_dir },
             }),
         });
       }
@@ -507,7 +507,7 @@ export class Sidebar {
     try {
       if (edit.kind === "note") await this.cb.onCreateNote?.(edit.dir, name);
       else if (edit.kind === "folder") await this.cb.onCreateFolder?.(edit.dir, name);
-      else if (edit.target) await this.cb.onRename?.(edit.target.path, name);
+      else if (edit.target) await this.cb.onRename?.(edit.target.path, name, edit.target.is_dir);
       this.busy = false;
       this.endEdit();
     } catch (e) {

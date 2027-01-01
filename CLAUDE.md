@@ -802,6 +802,8 @@ Phases 0–3 are complete and Phase 4 (polish) is in progress; the shipped detai
 - **What opens:** `tests/openfile.test.ts` — only `.md`, `.markdown`, `.html` and `.htm` are read, by
   *every* way in, because each goes through `openPath` → `readForOpen`. Anything else used to open as
   Markdown and be rewritten on save. A crash journal holding such a file comes back with no path.
+  Save As and a sidebar rename refuse a name Toril would not reopen. The rules are gated; the
+  `main.ts` wiring that calls them is **not**, and was checked in the harness and the real app.
 - **Zoom / links / recents:** `tests/zoom.test.ts` (the ladder round-trips exactly, and a
   stored `0` cannot make the editor unusable), `tests/links.test.ts` (the §3.3 allowlist —
   `jAvAsCrIpT:`, `java\tscript:`, `file://`, `ms-msdt:`; the cases a blocklist gets wrong),
