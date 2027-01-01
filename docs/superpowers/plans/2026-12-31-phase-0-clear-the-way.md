@@ -69,7 +69,7 @@ Ahead of the other two, because Phase 2 rewrites `main.ts`.
 - [x] **Step 7:** In the dev harness, open Search with Ctrl+Shift+F, open a result, and check pane rectangles at 760, 860 and 1280 px (`CLAUDE.md` §12b). Add the real-window checks to `ON-DEVICE-VERIFICATION.md`.
 - [x] **Step 8:** Commit the merge, then `docs: add the shared engine spec and the Phase 0 plan`.
 
-**Found while doing it (2027-01-01):** the watcher put deleted notes back into search from `.trash/`, along with files that are not notes; and on Linux every read was reported as a change, so refreshing never stopped; and the Search tab opened an empty panel, because the rail looked for a panel called `search` and it is called `searchpanel`. All fixed here, each with a test that failed first.
+**Found while doing it (2027-01-01):** the watcher put deleted notes back into search from `.trash/`, along with files that are not notes; and on Linux every read was reported as a change, so refreshing never stopped; and the Search tab opened an empty panel, because the rail looked for a panel called `search` and it is called `searchpanel`. The independent review then found that one very long line froze search, that results highlighted the wrong text, and that links got round the `.trash/` rule. All fixed here, each with a test that failed first.
 
 ---
 

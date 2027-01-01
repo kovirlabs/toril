@@ -540,10 +540,12 @@ frontend never touches the filesystem directly; it asks via `invoke()`.
 > back); every disk read is confined to the open folder, checked with `canonicalize`
 > and **never** built from it (the `fileops` `\\?\C:\…` trap); and an index with **no**
 > root reads nothing at all, which is the state the app holds before a folder is open
-> and the one a crafted `invoke` would reach first. Without that last rule the feature
+> and the one a crafted `invoke` would reach first. (`index_vault` itself accepts any
+> folder, as `open_folder` does: these rules confine *updates* to the folder that is open.)
+> Links inside the folder are not followed, matching the sidebar. Without that last rule the feature
 > is a file-disclosure hole wearing a search box as a disguise (§3.3).
 >
-> A result opens its note and hands the **query** to the in-document find bar
+> A result opens its note and, for a plain search with matches in the text, hands the **query** to the in-document find bar
 > (`SearchBar.openWith`), never a line number: there is no line to jump to in a
 > WYSIWYG surface, and mapping a line of markdown source onto a ProseMirror position
 > would be a second, divergent parse of the same file (§3.2).

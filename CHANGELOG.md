@@ -15,8 +15,8 @@ GitHub Release notes plus the commits that shipped in it.
 - **Search every note in the folder.** A new **Search** tab in the right-hand panel,
   or **Ctrl+Shift+F**, finds text across your whole vault rather than just the note
   you have open. Results are grouped by note with the matching lines under each one;
-  clicking one opens the note and highlights the match. Notes whose *name* matches
-  come first, then whichever has the most matches.
+  clicking one opens the note and, for a plain search, highlights the first match.
+  Notes whose *name* matches come first, then whichever has the most matches.
 
   Toggles for **match case**, **whole word** and **regular expression** sit beside the
   box. Ordinary searches are literal, so looking for `C++` or `a.b` finds exactly

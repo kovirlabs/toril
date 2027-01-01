@@ -480,15 +480,19 @@ async function loadWorkspace(path: string): Promise<void> {
 
   if (unwatch) unwatch();
   unwatch = await onWorkspaceChange(handleWorkspaceChange);
-  await watchFolder(path);
+  try {
+    await watchFolder(path);
+  } finally {
+    // Even if the folder cannot be watched: the sidebar already shows it, and
+    // search must not go on answering from the previous one. After the watch, so
+    // that no change falls between the two.
+    //
+    // A failure here costs search, not the workspace: the tree is already drawn.
+    void indexVault(path)
+      .then(() => searchPanel?.refresh())
+      .catch((e: unknown) => console.error("index vault failed", e));
+  }
   scheduleSessionSave();
-
-  // Reading every note takes hundreds of milliseconds on a large vault, and
-  // nothing on screen depends on it — so the folder is usable while it runs.
-  // A failure here costs search, not the workspace: the tree is already drawn.
-  void indexVault(path)
-    .then(() => searchPanel?.refresh())
-    .catch((e: unknown) => console.error("index vault failed", e));
 }
 
 async function persistActive(path: string): Promise<void> {
@@ -2173,9 +2177,11 @@ window.addEventListener("DOMContentLoaded", async () => {
   if (searchPanelEl) {
     searchPanel = new SearchPanel(searchPanelEl, {
       search: searchVault,
-      openResult: (path, query) => {
+      openResult: (path, highlight) => {
         void openPathOrReport(path).then((opened) => {
-          if (opened) searchBar?.openWith(query);
+          if (!opened) return;
+          if (highlight === null) searchBar?.close();
+          else searchBar?.openWith(highlight);
         });
       },
     });

@@ -126,8 +126,9 @@ impl Query {
             // A vault is the user's, not an attacker's, but the pattern comes
             // from the webview and the webview is untrusted (§3.3). A size limit
             // turns a pathological pattern into an error message instead of a
-            // frozen window.
-            .size_limit(1 << 20)
+            // frozen window. Unicode classes are large: `\w{10,50}` needs more
+            // than 1 MB.
+            .size_limit(10 << 20)
             .build()
             .map_err(|e| QueryError::Pattern(e.to_string()))
     }
@@ -297,7 +298,7 @@ impl Index {
         }
         // A delete creates `.trash/<id>/`, and the watcher names that folder.
         if self
-            .relative(dir)
+            .position(dir)
             .is_none_or(|r| vaultscan::passes_hidden(&r))
         {
             return Ok(0);
@@ -344,6 +345,21 @@ impl Index {
         }
     }
 
+    /// Where `path` is below the root, or `None` if it runs through a link. The
+    /// sidebar's scan does not follow links, and a link's name says nothing about
+    /// whether it leads into `.trash/`.
+    fn position(&self, path: &Path) -> Option<PathBuf> {
+        let relative = self.relative(path)?;
+        let mut at = self.root.clone()?;
+        for part in relative.components() {
+            at.push(part);
+            if fs::symlink_metadata(&at).is_ok_and(|m| m.is_symlink()) {
+                return None;
+            }
+        }
+        Some(relative)
+    }
+
     /// `path` with the indexed folder taken off the front. Resolved on disk only
     /// when the two are spelled differently.
     fn relative(&self, path: &Path) -> Option<PathBuf> {
@@ -376,7 +392,7 @@ impl Index {
         // The watcher reports every file, so "is this a note?" has to be asked
         // here too. Without it a note moved to `.trash/` comes straight back.
         if !self
-            .relative(path)
+            .position(path)
             .is_some_and(|r| vaultscan::lists_note(&r))
         {
             return false;
@@ -545,7 +561,12 @@ fn search_one(
         line_no += count_newlines(&content[scanned..m.start()]);
         scanned = m.start();
 
-        let (start, end) = line_bounds(content, m.start());
+        // Look for the line's ends once per line, not once per match: one line
+        // of base64 can hold a million matches.
+        let (start, end) = match &current {
+            Some(pending) if m.start() < pending.end => (pending.start, pending.end),
+            _ => line_bounds(content, m.start()),
+        };
         // A match running past the end of its line (a pattern spanning a newline)
         // is reported on the line it started, highlighted to the line end.
         // Splitting it across rows would claim matches on lines that hold only
@@ -1104,6 +1125,46 @@ mod tests {
         }
         assert!(index.is_empty());
         assert!(index.skipped().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_inside_the_vault_is_not_a_way_around_the_rules() {
+        // The sidebar's scan does not follow links, so neither may an update.
+        let dir = TempDir::new();
+        write(&dir.0.join(".trash/abc/deleted.md"), "needle");
+        write(&dir.0.join("plain.txt"), "needle");
+        std::os::unix::fs::symlink(".trash", dir.0.join("lnk")).unwrap();
+        std::os::unix::fs::symlink("plain.txt", dir.0.join("t.md")).unwrap();
+        let mut index = Index::load(&dir.0).unwrap();
+
+        assert!(!index.upsert_from_disk(dir.0.join("t.md")));
+        assert!(!index.upsert_from_disk(dir.0.join("lnk/abc/deleted.md")));
+        assert_eq!(index.index_tree(dir.0.join("lnk")).unwrap(), 0);
+        assert!(index.is_empty());
+    }
+
+    #[test]
+    fn many_matches_on_one_enormous_line_do_not_take_forever() {
+        // An embedded image is one line of base64. Rescanning that line for every
+        // match took 15 seconds here; once per line takes a fraction of one.
+        let line = "a".repeat(400_000);
+        let index = index_of(&[("/v/image.md", &line)]);
+        let start = std::time::Instant::now();
+        let found = index.search(&Query::new("a")).unwrap();
+        assert_eq!(found.total_matches, 400_000);
+        assert_eq!(found.files[0].matches.len(), 1);
+        assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn an_ordinary_bounded_repeat_is_not_too_large() {
+        let index = index_of(&[("/v/a.md", "an extraordinarily plain note")]);
+        let query = Query {
+            regex: true,
+            ..Query::new(r"\w{10,50}")
+        };
+        assert_eq!(index.search(&query).unwrap().total_matches, 1);
     }
 
     #[test]

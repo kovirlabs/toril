@@ -4,6 +4,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
+use notify::event::{AccessKind, AccessMode};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -57,10 +58,11 @@ pub fn watch_folder(
 ///
 /// Linux reports every *open* of a file or folder. Toril answers a change by
 /// listing the folder and re-reading notes, so passing those on would make each
-/// answer trigger the next one, forever. A finished write also arrives as an
-/// access event, but always after the modify event that describes it.
+/// answer trigger the next one, forever. The end of a write is also an access
+/// event, and the only one a memory-mapped write produces, so that one counts.
 fn change_event(event: &notify::Event) -> Option<ChangeEvent> {
-    if matches!(event.kind, EventKind::Access(_)) {
+    let written = EventKind::Access(AccessKind::Close(AccessMode::Write));
+    if matches!(event.kind, EventKind::Access(_)) && event.kind != written {
         return None;
     }
     Some(ChangeEvent {
@@ -76,7 +78,7 @@ fn change_event(event: &notify::Event) -> Option<ChangeEvent> {
 fn classify(kind: &EventKind) -> &'static str {
     match kind {
         EventKind::Create(_) => "create",
-        EventKind::Modify(_) => "modify",
+        EventKind::Modify(_) | EventKind::Access(_) => "modify",
         EventKind::Remove(_) => "remove",
         _ => "other",
     }

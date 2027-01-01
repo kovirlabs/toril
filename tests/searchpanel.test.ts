@@ -96,6 +96,7 @@ describe("summarize", () => {
 describe("SearchPanel", () => {
   let el: HTMLElement;
   let search: ReturnType<typeof vi.fn>;
+  let panel: SearchPanel;
   let openResult: ReturnType<typeof vi.fn>;
 
   const input = () => el.querySelector<HTMLInputElement>(".searchpanel-input")!;
@@ -111,9 +112,9 @@ describe("SearchPanel", () => {
     document.body.replaceChildren(el);
     search = vi.fn(async (_args: SearchArgs) => results());
     openResult = vi.fn();
-    new SearchPanel(el, {
+    panel = new SearchPanel(el, {
       search: search as unknown as (a: SearchArgs) => Promise<SearchResults>,
-      openResult: openResult as unknown as (p: string, q: string) => void,
+      openResult: openResult as unknown as (p: string, q: string | null) => void,
     });
   });
 
@@ -168,6 +169,40 @@ describe("SearchPanel", () => {
     // The query, not a line number: there is no line to jump to in a WYSIWYG
     // surface, so the in-document find re-locates the text in the open doc.
     expect(openResult).toHaveBeenCalledWith("/v/note.md", "needle");
+  });
+
+  it("offers nothing to highlight when the find bar could not find it the same way", async () => {
+    // The bar inside a note is always literal and ignores case, so handing it a
+    // whole-word or regex search would highlight, and Replace, the wrong text.
+    for (const name of ["caseSensitive", "wholeWord", "regex"]) {
+      const toggle = el.querySelector<HTMLButtonElement>(`[data-toggle="${name}"]`)!;
+      toggle.click();
+      type("needle");
+      await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+      el.querySelector<HTMLButtonElement>(".searchpanel-line")!.click();
+      expect(openResult).toHaveBeenLastCalledWith("/v/note.md", null);
+      toggle.click();
+    }
+  });
+
+  it("offers nothing to highlight when only the note's name matched", async () => {
+    search.mockResolvedValue(
+      results({ files: [hit({ matches: [], totalMatches: 0, nameMatch: true })] }),
+    );
+    type("note");
+    await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+    el.querySelector<HTMLButtonElement>(".searchpanel-filename")!.click();
+    expect(openResult).toHaveBeenLastCalledWith("/v/note.md", null);
+  });
+
+  it("does not re-run a query that was cut back below the length floor", async () => {
+    type("ab");
+    await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+    type("a");
+    await vi.advanceTimersByTimeAsync(SEARCH_DEBOUNCE_MS);
+    search.mockClear();
+    panel.refresh();
+    expect(search).not.toHaveBeenCalled();
   });
 
   it("never lets a note's own text become markup", async () => {

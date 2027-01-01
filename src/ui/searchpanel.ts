@@ -54,8 +54,8 @@ export function summarize(results: SearchResults): string {
 export interface SearchPanelCallbacks {
   /** Run a query. Rejects with the engine's message on a malformed pattern. */
   search(args: SearchArgs): Promise<SearchResults>;
-  /** Open `path` and highlight `query` inside it. */
-  openResult(path: string, query: string): void;
+  /** Open `path`, and find `highlight` in it unless that is null. */
+  openResult(path: string, highlight: string | null): void;
 }
 
 type ToggleName = "caseSensitive" | "wholeWord" | "regex";
@@ -196,18 +196,22 @@ export class SearchPanel {
       // rather than appearing to have found nothing.
       this.status.textContent = "Keep typing…";
       this.list.replaceChildren();
+      this.lastQuery = ""; // or the next refresh would run what is in the box
       return;
     }
     this.lastQuery = text;
 
+    const flags = { ...this.flags };
     void this.cb
-      .search({ text, ...this.flags })
+      .search({ text, ...flags })
       .then((results) => {
         // A stale answer must never overwrite a newer one; queries are not
         // guaranteed to come back in the order they were asked.
         if (generation !== this.generation) return;
         this.status.textContent = summarize(results);
-        this.render(results, text);
+        // The bar inside a note is literal and ignores case. Any other kind of
+        // search would highlight, and offer to Replace, the wrong text there.
+        this.render(results, Object.values(flags).some(Boolean) ? null : text);
       })
       .catch((err: unknown) => {
         if (generation !== this.generation) return;
@@ -218,14 +222,15 @@ export class SearchPanel {
       });
   }
 
-  private render(results: SearchResults, query: string): void {
+  private render(results: SearchResults, query: string | null): void {
     this.list.replaceChildren();
     for (const file of results.files) {
       this.list.append(this.renderFile(file, query));
     }
   }
 
-  private renderFile(file: SearchFileHit, query: string): HTMLElement {
+  private renderFile(file: SearchFileHit, query: string | null): HTMLElement {
+    const open = () => this.cb.openResult(file.path, file.totalMatches > 0 ? query : null);
     const group = document.createElement("section");
     group.className = "searchpanel-file";
 
@@ -234,7 +239,7 @@ export class SearchPanel {
     header.className = "searchpanel-filename";
     header.title = file.path;
     header.dataset.nameMatch = String(file.nameMatch);
-    header.addEventListener("click", () => this.cb.openResult(file.path, query));
+    header.addEventListener("click", open);
 
     const name = document.createElement("span");
     name.className = "searchpanel-filename-text";
@@ -250,7 +255,7 @@ export class SearchPanel {
       row.type = "button";
       row.className = "searchpanel-line";
       row.dataset.line = String(match.line);
-      row.addEventListener("click", () => this.cb.openResult(file.path, query));
+      row.addEventListener("click", open);
 
       const num = document.createElement("span");
       num.className = "searchpanel-lineno";

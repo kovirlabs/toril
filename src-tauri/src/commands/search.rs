@@ -71,8 +71,9 @@ pub struct SearchArgs {
 /// Build the index for `path`, replacing whatever was there.
 ///
 /// Called when a folder is opened. Reads every note in the vault, so it is the
-/// one slow command here — hundreds of milliseconds on a large vault — and the
-/// frontend runs it without blocking the first paint.
+/// one slow command here — hundreds of milliseconds on a large vault. Like the
+/// other commands it runs on the main thread, so the window waits for it, but
+/// only after the sidebar has been drawn.
 #[tauri::command]
 pub fn index_vault(path: String, state: State<'_, SearchState>) -> Result<IndexStats, String> {
     let index = Index::load(&path).map_err(|e| e.to_string())?;
