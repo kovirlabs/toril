@@ -38,6 +38,11 @@ GitHub Release notes plus the commits that shipped in it.
   **Edit → Copy as Rich Text** (Ctrl+Shift+C).
 
 ### Fixed
+- **Toril no longer damages files it can't edit.** A `.yaml`, `.json` or other file opened
+  with Toril was read as Markdown, and saving rewrote it: indentation was lost and
+  backslashes were added. Toril now says it can't edit the file and leaves it alone.
+  This includes `.txt` files, which could be opened with "Open with" or from the command
+  line. They will come back with the plain-text editor.
 - **Linux: an open folder no longer keeps Toril busy.** Reading a file counted as a change
   to the folder, so each refresh of the files pane set off the next one.
 - **Copied text no longer gains backslashes.** `[[Wiki Link]]` copied as
