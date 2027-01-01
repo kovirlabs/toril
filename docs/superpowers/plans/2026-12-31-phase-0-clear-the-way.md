@@ -148,7 +148,7 @@ export function readForOpen(
 export function detachUnsupported(entry: RecoveryEntry): RecoveryEntry;
 ```
 
-- [ ] **Step 1: Write the failing tests.**
+- [x] **Step 1: Write the failing tests.**
 
 ```ts
 it.each(["config.yaml", "a.txt", "a.md.exe", "noextension", ".env"])(
@@ -164,16 +164,18 @@ it("a journaled .yaml comes back with its text but no path", …)
   // path === null; content and name unchanged; a .md entry is returned unchanged
 ```
 
-- [ ] **Step 2:** Run `pnpm vitest run tests/openfile.test.ts`. Expected: FAIL, module not found.
-- [ ] **Step 3:** Implement `src/openfile.ts` on top of `isOpenablePath`, so there is still one extension list.
-- [ ] **Step 4:** Wire `main.ts`.
+- [x] **Step 2:** Run `pnpm vitest run tests/openfile.test.ts`. Expected: FAIL, module not found.
+- [x] **Step 3:** Implement `src/openfile.ts` on top of `isOpenablePath`, so there is still one extension list.
+- [x] **Step 4:** Wire `main.ts`.
   - `openPath` calls `readForOpen(path, openFile)`.
   - Save As and create-note use `formatForPath(path) ?? "markdown"`, which is today's behaviour: there the user chose the name for a document they are writing.
   - The launch block's empty `catch` reports through `setStatus`, after the welcome fallback, so the message stays visible.
   - `recoverCrashedBuffers` maps entries through `detachUnsupported` first.
-- [ ] **Step 5:** Run `pnpm test` and `pnpm typecheck`. Expected: pass.
-- [ ] **Step 6:** Launch the debug build with a `.yaml` path, then pass one to the running window. Expected: the message both times, and the file's checksum unchanged. If no display is available, add it to `ON-DEVICE-VERIFICATION.md` and say so.
-- [ ] **Step 7:** Commit `fix(open): refuse files Toril would rewrite as Markdown`. The changelog must say that `.txt` files, which could be opened from the command line, are refused until Phase 3.
+- [x] **Step 5:** Run `pnpm test` and `pnpm typecheck`. Expected: pass.
+- [x] **Step 6:** Launch the debug build with a `.yaml` path, then pass one to the running window. Expected: the message both times, and the file's checksum unchanged. If no display is available, add it to `ON-DEVICE-VERIFICATION.md` and say so.
+- [x] **Step 7:** Commit `fix(open): refuse files Toril would rewrite as Markdown`. The changelog must say that `.txt` files, which could be opened from the command line, are refused until Phase 3.
+
+**Done 2027-01-01.** Checked in the real app on Linux, on a virtual screen: refused at launch and when passed to the running window, with all files unchanged. Opening through Windows Explorer is still unverified.
 
 ---
 

@@ -67,6 +67,16 @@ import {
 import { ActionDispatcher, type ActionSource } from "./actions";
 import { AutosaveScheduler, type RecoveryEntry, selectDirtySaved, snapshotDirty } from "./autosave";
 import { isExternallyOpenable, linkHrefFrom } from "./links";
+import {
+  UnsupportedFileError,
+  detachUnsupported,
+  formatForPath,
+  openFailure,
+  readForOpen,
+  refusal,
+  renameRefusal,
+  saveRefusal,
+} from "./openfile";
 import { isAtOrUnder, selectOpenable } from "./paths";
 import {
   blocksWrite,
@@ -172,6 +182,10 @@ let indexTimer: ReturnType<typeof setTimeout> | null = null;
 /** Watcher paths waiting for the next index update — see `scheduleIndexUpdate`. */
 const pendingIndexPaths = new Set<string>();
 let sessionTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** What happened while starting up, for one message at the end of it. */
+const refusedAtStart: string[] = [];
+let recoveredAtStart: string | null = null;
 
 let loading = false; // suppress the dirty flag during a *synchronous* load
 /** Suppresses the dirty flag for the debounced echo of a programmatic load. */
@@ -319,11 +333,6 @@ function serializeEditor(format: DocFormat): string {
   return joinFrontMatter({ ...liveSplit, body: docToMarkdown(editor) });
 }
 
-/** Map a file path's extension to its canonical editor format. */
-function formatForPath(path: string): DocFormat {
-  return /\.html?$/i.test(path) ? "html" : "markdown";
-}
-
 function onEditorChange(): void {
   if (loading) return;
   const active = tabs.active();
@@ -418,9 +427,9 @@ async function openPath(path: string): Promise<void> {
     rememberRecent(existing.path ?? path);
     return;
   }
-  const file = await openFile(path);
+  const file = await readForOpen(path, openFile);
   try {
-    openDocument(file.path, basename(file.path), file.content, formatForPath(file.path));
+    openDocument(file.path, basename(file.path), file.content, file.format);
   } catch (e) {
     // The editor could not load it. TabManager has already put the previous tab
     // back; the new tab never became active, holds exactly what is on disk, and
@@ -447,7 +456,7 @@ async function openPathOrReport(path: string): Promise<boolean> {
     await openPath(path);
     return true;
   } catch (e) {
-    setStatus(`Open failed: ${String(e)}`);
+    setStatus(openFailure(e));
     return false;
   }
 }
@@ -457,7 +466,7 @@ async function doOpenFile(): Promise<void> {
     const path = await pickFileToOpen();
     if (path) await openPath(path);
   } catch (e) {
-    setStatus(`Open failed: ${String(e)}`);
+    setStatus(openFailure(e));
   }
 }
 
@@ -673,9 +682,14 @@ async function doSaveAs(): Promise<void> {
     const suggested = tab.path ? basename(tab.path) : tab.format === "html" ? "untitled.html" : "untitled.md";
     const path = await pickSavePath(suggested, tab.format);
     if (!path) return; // cancelled
+    const refused = saveRefusal(path);
+    if (refused) {
+      setStatus(refused);
+      return;
+    }
     // Serialize for the extension chosen, not the one the tab had: both
     // formats come off the same document, so Save As is also the conversion.
-    const format = formatForPath(path);
+    const format = formatForPath(path) ?? "markdown";
     const converted = format !== tab.format;
     // HTML has no front matter, so a note's properties cannot come along.
     const droppedProperties = format === "html" && liveSplit.frontMatter !== null;
@@ -744,7 +758,7 @@ async function doCreateNote(dir: string, name: string): Promise<void> {
   // back: open the buffer directly rather than paying a round trip to learn it
   // is empty. `base` is "" for the same reason, which is exactly right — that
   // is what is on disk.
-  openDocument(path, basename(path), "", formatForPath(path));
+  openDocument(path, basename(path), "", formatForPath(path) ?? "markdown");
   // A new note is for writing in. Focus would otherwise stay on the name field
   // that is about to be removed, and the first keystrokes went nowhere. (The
   // sidebar is `busy` until this resolves, so the blur is not read as a cancel.)
@@ -778,8 +792,10 @@ async function doCreateFolder(parent: string, name: string): Promise<void> {
  * `base` is deliberately *not* reset: a rename does not change a single byte, so
  * the merge base is still exactly right and re-reading would only invite a race.
  */
-async function doRenameEntry(path: string, newName: string): Promise<void> {
+async function doRenameEntry(path: string, newName: string, isDir: boolean): Promise<void> {
   if (!workspaceRoot) throw new Error("No folder is open.");
+  const refused = isDir ? null : renameRefusal(path, newName);
+  if (refused) throw new Error(refused);
   const newPath = await renameEntry(workspaceRoot, path, newName);
 
   for (const tab of tabs.list()) {
@@ -1156,11 +1172,15 @@ async function openRecent(index: number): Promise<void> {
   if (path === undefined) return;
   try {
     await openPath(path);
-  } catch {
+  } catch (e) {
     // Gone or unreadable. Forget it rather than leaving an entry whose only
     // possible outcome is this same failure.
     dropRecent(path);
-    setStatus(`${basename(path)} could not be opened — removed from recent files`);
+    setStatus(
+      e instanceof UnsupportedFileError
+        ? e.message
+        : `${basename(path)} could not be opened — removed from recent files`,
+    );
   }
 }
 
@@ -1916,8 +1936,9 @@ async function restoreSession(): Promise<void> {
   for (const path of settings.open_files) {
     try {
       await openPath(path); // reads from disk; throws if the file is missing
-    } catch {
-      // file gone — skip it
+    } catch (e) {
+      // Gone: skip it. Refused: say so, or it would vanish without a word.
+      if (e instanceof UnsupportedFileError) refusedAtStart.push(e.path);
     }
   }
 
@@ -1934,9 +1955,11 @@ async function restoreSession(): Promise<void> {
  * have dropped from the journal), so an already-open tab has its buffer swapped.
  */
 async function recoverCrashedBuffers(): Promise<void> {
+  let journal: RecoveryEntry[];
   let entries: RecoveryEntry[];
   try {
-    entries = await loadRecovery();
+    journal = await loadRecovery();
+    entries = journal.map(detachUnsupported);
   } catch {
     return;
   }
@@ -1985,7 +2008,13 @@ async function recoverCrashedBuffers(): Promise<void> {
   }
   if (wasActive !== null && tabs.active()?.id !== wasActive) tabs.setActive(wasActive);
   updateTitle();
-  setStatus(`${entries.length} document${entries.length === 1 ? "" : "s"} recovered`);
+  let message = `${entries.length} document${entries.length === 1 ? "" : "s"} recovered`;
+  const detached = journal.filter((entry, i) => entry.path !== entries[i].path);
+  if (detached.length > 0) {
+    message += `, ${detached.map((entry) => entry.name).join(", ")} as an unsaved copy`;
+  }
+  recoveredAtStart = message;
+  setStatus(message);
   autosave?.notifyChange(); // re-establish the journal from the live buffers
 }
 
@@ -2128,7 +2157,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     // looking like it had worked.
     onCreateNote: (dir, name) => doCreateNote(dir, name),
     onCreateFolder: (parent, name) => doCreateFolder(parent, name),
-    onRename: (path, newName) => doRenameEntry(path, newName),
+    onRename: (path, newName, isDir) => doRenameEntry(path, newName, isDir),
     onDelete: (path, isDir) => void doDeleteEntry(path, isDir),
     suggestName: (dir) => suggestNoteName(workspaceRoot ?? dir, dir, "Untitled"),
   });
@@ -2265,11 +2294,13 @@ window.addEventListener("DOMContentLoaded", async () => {
   // A file passed at launch (double-click / "Open with", §5) takes priority over
   // the welcome fallback and becomes the active tab. openPath dedupes against any
   // already-restored tab, so a remembered + double-clicked file isn't opened twice.
+  let launchFailure: string | null = null;
   try {
     const launchPath = await takeLaunchPath();
     if (launchPath) await openPath(launchPath);
-  } catch {
-    // bad/missing path — ignore and fall through to the welcome tab
+  } catch (e) {
+    if (e instanceof UnsupportedFileError) refusedAtStart.push(e.path);
+    else launchFailure = openFailure(e);
   }
 
   if (!tabs.active()) {
@@ -2279,6 +2310,13 @@ window.addEventListener("DOMContentLoaded", async () => {
       firstRun ? FIRST_RUN : EMPTY,
     );
   }
+  // Last and together, so that none of these replaces another.
+  const notices = [
+    recoveredAtStart && `${recoveredAtStart}.`,
+    refusedAtStart.length > 0 && refusal(refusedAtStart),
+    launchFailure,
+  ].filter((notice) => typeof notice === "string");
+  if (notices.length > 0) setStatus(notices.join(" "));
 
   // While Toril is already running, a second double-click is forwarded here by
   // the single-instance plugin rather than starting a new process (§5).

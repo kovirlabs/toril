@@ -38,6 +38,14 @@ GitHub Release notes plus the commits that shipped in it.
   **Edit → Copy as Rich Text** (Ctrl+Shift+C).
 
 ### Fixed
+- **Toril no longer damages files it can't edit.** A `.yaml`, `.json` or other file opened
+  with Toril was read as Markdown, and saving rewrote it: indentation was lost and
+  backslashes were added. Toril now says it can't edit the file and leaves it alone.
+  This includes `.txt` files, which could be opened with "Open with" or from the command
+  line. They will come back with the plain-text editor.
+- **A note can't be given a name Toril won't open again.** Save As and Rename now ask for a
+  name ending in `.md`, `.markdown`, `.html` or `.htm`. Renaming a note from `.md` to
+  `.html` is refused too, because only Save As converts the text.
 - **macOS and Linux: saving no longer opens a private file to others.** A note only you could
   read became readable by others after a save, and a script stopped being executable.
   Permissions, owner, group and Linux access lists are now kept where the system allows

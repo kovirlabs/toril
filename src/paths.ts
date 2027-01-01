@@ -34,10 +34,8 @@ export function isAtOrUnder(child: string, parent: string): boolean {
  *
  * An **allowlist**, because this gates drag-and-drop: a drop is the one open
  * path where the user never picked from a filter, so anything on the desktop
- * can land on the window. `formatForPath` in `main.ts` is not a substitute — it
- * answers "how do I parse this?" and answers "markdown" for everything it does
- * not recognise, which is the right default once a file is known to be text and
- * exactly the wrong one for deciding whether to open a dropped `.exe` at all.
+ * can land on the window. `openfile.ts` asks the same question for every other
+ * way in, so this is the one list of what Toril opens.
  */
 const OPENABLE = /\.(md|markdown|html?)$/i;
 

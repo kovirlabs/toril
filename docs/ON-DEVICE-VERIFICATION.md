@@ -283,6 +283,12 @@ rich text field standing in for Word and Teams. WebView2 and WebKitGTK are still
 - [ ] **G6.** On your largest folder, and on a network drive if you use one: note whether the
       window freezes while the folder opens. Indexing runs on the main thread.
 
+## H. Files Toril cannot edit (`fix/refuse-unknown-types`, 2027-01-01)
+
+- [x] **H1.** Linux: start Toril with a `.yaml` file, then pass a second one to the running
+      window. Both are refused in the status bar and neither file changes. (2027-01-01)
+- [ ] **H2.** Windows: the same, through "Open with" in Explorer.
+
 ---
 
 ## B. Standing items (pre-existing, not from this branch)
