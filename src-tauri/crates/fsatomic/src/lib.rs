@@ -11,6 +11,18 @@
 //!
 //! Because the target is only ever touched by the atomic rename, a crash at any
 //! earlier point leaves the original file completely intact.
+//!
+//! The swap puts a *new* file where the old one was, so whatever belonged to the
+//! old one has to be carried over by hand:
+//!
+//! - **Symlinks** are followed, and the file they lead to is the one replaced.
+//! - **Permissions, owner and group** are kept on Unix, and access lists (POSIX
+//!   ACLs) on Linux. If the group cannot be kept, its permissions are not handed
+//!   to a different group.
+//!
+//! Not kept: other extended attributes, macOS ACLs, and hard links (the other names
+//! keep the old text). A file owned by someone else becomes the saver's. On
+//! Windows a replaced file takes its folder's ACL; that is untested.
 
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -30,7 +42,7 @@ pub fn read_to_string(path: impl AsRef<Path>) -> io::Result<String> {
 /// On success the file holds exactly `contents`. On any error the original file
 /// (if it existed) is left untouched and no partial temp file is leaked.
 pub fn atomic_write(path: impl AsRef<Path>, contents: &[u8]) -> io::Result<()> {
-    let path = path.as_ref();
+    let path = &resolve_target(path.as_ref())?;
     let dir = parent_dir(path);
 
     // Phase 1: durably write the new bytes to a temp file beside the target.
@@ -49,6 +61,34 @@ pub fn atomic_write(path: impl AsRef<Path>, contents: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// The file a write to `path` should land on: `path` itself, or where its chain
+/// of symlinks ends, whether or not anything is there yet.
+///
+/// Not `canonicalize`, which fails on a missing target and returns `\\?\` paths
+/// on Windows.
+fn resolve_target(path: &Path) -> io::Result<PathBuf> {
+    const MAX_LINKS: usize = 40; // what Linux allows
+    let mut path = path.to_path_buf();
+    for _ in 0..=MAX_LINKS {
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_symlink() => {
+                // Ask the system to follow it first. In a shared folder such as
+                // `/tmp`, Linux refuses a link that another user put there, and
+                // reading the link ourselves would get round that.
+                match fs::metadata(&path) {
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                    _ => {}
+                }
+                path = parent_dir(&path).join(fs::read_link(&path)?);
+            }
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(path),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::other("too many levels of symbolic links"))
+}
+
 /// The directory that will hold both the temp file and the final target.
 fn parent_dir(path: &Path) -> &Path {
     match path.parent() {
@@ -57,14 +97,23 @@ fn parent_dir(path: &Path) -> &Path {
     }
 }
 
-/// Write `contents` to a fresh, unique temp file in `dir` and fsync it.
+/// Write `contents` to a fresh, unique temp file in `dir` and fsync it. It takes
+/// on the permissions of `target`, if that exists.
 /// Returns the temp path. The target is **not** touched.
 fn write_temp(dir: &Path, target: &Path, contents: &[u8]) -> io::Result<PathBuf> {
+    let original = match fs::metadata(target) {
+        Ok(meta) => Some(meta),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
     let tmp = unique_temp_path(dir, target);
-    let mut file = File::create(&tmp)?;
+    let mut file = create_temp(&tmp, original.is_some())?;
+    // The text goes in while only the user can read the file. Permissions come
+    // after it, because writing clears setuid and setgid.
     match file
         .write_all(contents)
         .and_then(|_| file.flush())
+        .and_then(|_| original.map_or(Ok(()), |o| copy_access(target, &o, &file)))
         .and_then(|_| file.sync_all())
     {
         Ok(()) => Ok(tmp),
@@ -74,6 +123,170 @@ fn write_temp(dir: &Path, target: &Path, contents: &[u8]) -> io::Result<PathBuf>
             Err(e)
         }
     }
+}
+
+/// Create the temp file, readable only by the user when `private`.
+fn create_temp(tmp: &Path, private: bool) -> io::Result<File> {
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    options.open(tmp)
+}
+
+/// Give `file` the owner, group, mode and (on Linux) access list of `target`,
+/// whose metadata is `original`, as far as allowed.
+#[cfg(unix)]
+fn copy_access(target: &Path, original: &fs::Metadata, file: &File) -> io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
+
+    let (uid, gid) = (original.uid(), original.gid());
+    let mut now = file.metadata()?;
+    if (now.uid(), now.gid()) != (uid, gid) {
+        // Only root may give a file away, but anyone may pick among their groups.
+        if fchown(file, Some(uid), Some(gid)).is_err() {
+            let _ = fchown(file, None, Some(gid));
+        }
+        now = file.metadata()?;
+    }
+
+    let (same_owner, same_group) = (now.uid() == uid, now.gid() == gid);
+    #[cfg(target_os = "linux")]
+    let list_kept = acl::copy(target, file, same_group).is_ok();
+    #[cfg(not(target_os = "linux"))]
+    let list_kept = {
+        let _ = target;
+        true
+    };
+    let mode = allowed_mode(original.mode() & 0o7777, same_owner, same_group, list_kept);
+
+    // Setting a list changes the mode, so look again. Some mounts give every file
+    // one fixed mode and refuse any chmod; that only matters if it is too open.
+    let now = file.metadata()?.mode() & 0o7777;
+    if now == mode {
+        return Ok(());
+    }
+    match file.set_permissions(fs::Permissions::from_mode(mode)) {
+        Err(e) if now & !mode != 0 => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// POSIX access lists, which Linux keeps in an extended attribute. The standard
+/// library has no call for those, and this crate takes no dependencies.
+#[cfg(target_os = "linux")]
+mod acl {
+    use std::ffi::{CStr, CString, c_char, c_int, c_void};
+    use std::fs::File;
+    use std::io;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Path;
+
+    const NAME: &CStr = c"system.posix_acl_access";
+    /// The largest value Linux allows an extended attribute to have.
+    const MAX_BYTES: usize = 64 * 1024;
+    const ENODATA: i32 = 61;
+    const EOPNOTSUPP: i32 = 95;
+
+    unsafe extern "C" {
+        fn getxattr(
+            path: *const c_char,
+            name: *const c_char,
+            value: *mut c_void,
+            size: usize,
+        ) -> isize;
+        fn fsetxattr(
+            fd: c_int,
+            name: *const c_char,
+            value: *const c_void,
+            size: usize,
+            flags: c_int,
+        ) -> c_int;
+        fn fremovexattr(fd: c_int, name: *const c_char) -> c_int;
+    }
+
+    /// Give `to` the access list of `from`, or none if `from` has none. An error
+    /// means a list was lost: it could not be copied, or `same_group` is false and
+    /// its entry for the group would now describe a different one.
+    pub fn copy(from: &Path, to: &File, same_group: bool) -> io::Result<()> {
+        let fd = to.as_raw_fd();
+        // Clear the list `to` may have inherited from its folder.
+        // SAFETY: `fd` is open for the length of the call and NAME ends in NUL.
+        if unsafe { fremovexattr(fd, NAME.as_ptr()) } != 0 {
+            none_if_absent(io::Error::last_os_error())?;
+        }
+        let Some(list) = read(from)? else {
+            return Ok(());
+        };
+        if !same_group {
+            return Err(io::Error::other("the group changed"));
+        }
+        // SAFETY: as above, and the pointer and length describe `list`.
+        let done = unsafe { fsetxattr(fd, NAME.as_ptr(), list.as_ptr().cast(), list.len(), 0) };
+        if done != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
+    fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
+        let path = CString::new(path.as_os_str().as_bytes())?;
+        let mut list = vec![0u8; MAX_BYTES];
+        // SAFETY: both strings end in NUL, and the kernel writes at most
+        // `list.len()` bytes into `list`.
+        let n = unsafe {
+            getxattr(
+                path.as_ptr(),
+                NAME.as_ptr(),
+                list.as_mut_ptr().cast(),
+                list.len(),
+            )
+        };
+        let Ok(n) = usize::try_from(n) else {
+            return none_if_absent(io::Error::last_os_error());
+        };
+        list.truncate(n);
+        Ok(Some(list))
+    }
+
+    /// "No list here" and "no lists on this filesystem" are answers, not errors.
+    fn none_if_absent(e: io::Error) -> io::Result<Option<Vec<u8>>> {
+        match e.raw_os_error() {
+            Some(ENODATA | EOPNOTSUPP) => Ok(None),
+            _ => Err(e),
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn copy_access(_target: &Path, _original: &fs::Metadata, _file: &File) -> io::Result<()> {
+    Ok(())
+}
+
+/// The mode a saved file may have, given what could be carried over. It never
+/// lets in anyone the original kept out.
+#[cfg(unix)]
+fn allowed_mode(mut mode: u32, same_owner: bool, same_group: bool, list_kept: bool) -> u32 {
+    if !same_group {
+        // The old group's members now count as everyone else, and the new group
+        // has no claim to more than that.
+        let other = mode & (mode >> 3) & 0o007;
+        mode = (mode & 0o700) | (other << 3) | other;
+    }
+    if !list_kept {
+        // It may have blocked someone whom "everyone else" would let in.
+        mode &= !0o077;
+    }
+    if !same_owner {
+        mode &= !0o4000; // setuid
+    }
+    mode
 }
 
 /// Atomically move the prepared temp file over the target.
@@ -199,5 +412,250 @@ mod tests {
         std::env::set_current_dir(prev).unwrap();
         result.unwrap();
         assert_eq!(fs::read(dir.path("bare.md")).unwrap(), b"x");
+    }
+
+    #[cfg(unix)]
+    mod unix {
+        use super::*;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+
+        fn mode(p: &Path) -> u32 {
+            fs::metadata(p).unwrap().permissions().mode() & 0o7777
+        }
+
+        fn set_mode(p: &Path, mode: u32) {
+            fs::set_permissions(p, fs::Permissions::from_mode(mode)).unwrap();
+        }
+
+        fn is_link(p: &Path) -> bool {
+            fs::symlink_metadata(p).unwrap().is_symlink()
+        }
+
+        fn names(dir: &Path) -> Vec<OsString> {
+            let mut names: Vec<_> = fs::read_dir(dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            names.sort();
+            names
+        }
+
+        #[test]
+        fn keeps_private_and_executable_modes() {
+            let dir = TempDir::new("modes");
+            let f = dir.path("note.md");
+            for m in [0o600, 0o755, 0o640, 0o444, 0o4755] {
+                let _ = fs::remove_file(&f);
+                fs::write(&f, b"old").unwrap();
+                set_mode(&f, m);
+                atomic_write(&f, b"new").unwrap();
+                assert_eq!(mode(&f), m, "{m:o}");
+                assert_eq!(fs::read(&f).unwrap(), b"new");
+            }
+        }
+
+        #[test]
+        fn temp_file_carries_the_original_mode_before_the_swap() {
+            let dir = TempDir::new("tempmode");
+            let f = dir.path("note.md");
+            fs::write(&f, b"old").unwrap();
+            set_mode(&f, 0o600);
+            let tmp = write_temp(&dir.0, &f, b"new").unwrap();
+            assert_eq!(mode(&tmp), 0o600);
+        }
+
+        #[test]
+        fn a_new_file_gets_the_usual_default_mode() {
+            let dir = TempDir::new("newmode");
+            fs::write(dir.path("plain"), b"x").unwrap();
+            atomic_write(dir.path("note.md"), b"x").unwrap();
+            assert_eq!(mode(&dir.path("note.md")), mode(&dir.path("plain")));
+        }
+
+        #[test]
+        fn keeps_a_group_the_user_belongs_to() {
+            let dir = TempDir::new("group");
+            let f = dir.path("note.md");
+            fs::write(&f, b"old").unwrap();
+            let own = fs::metadata(&f).unwrap().gid();
+            // Needs a second group to hand the file to. `id -G` lists ours.
+            let ids = std::process::Command::new("id").arg("-G").output().unwrap();
+            let ids = String::from_utf8(ids.stdout).unwrap();
+            let Some(other) = ids
+                .split_whitespace()
+                .filter_map(|g| g.parse::<u32>().ok())
+                .find(|g| *g != own && std::os::unix::fs::chown(&f, None, Some(*g)).is_ok())
+            else {
+                // Not `cannot_run`: a CI user may well have a single group.
+                eprintln!("skipped: this user has only one usable group");
+                return;
+            };
+            set_mode(&f, 0o640);
+            atomic_write(&f, b"new").unwrap();
+            assert_eq!(fs::metadata(&f).unwrap().gid(), other);
+            assert_eq!(mode(&f), 0o640);
+        }
+
+        #[test]
+        fn losing_the_group_never_widens_access() {
+            let lost = |mode| allowed_mode(mode, true, false, true);
+            assert_eq!(lost(0o640), 0o600);
+            assert_eq!(lost(0o664), 0o644);
+            assert_eq!(lost(0o6755), 0o755);
+            // The group was shut out, and its members are now "everyone else".
+            assert_eq!(lost(0o604), 0o600);
+        }
+
+        #[test]
+        fn losing_the_access_list_leaves_only_the_owner() {
+            // The list may have blocked someone whom "everyone else" lets in.
+            assert_eq!(allowed_mode(0o664, true, true, false), 0o600);
+            assert_eq!(allowed_mode(0o664, true, false, false), 0o600);
+        }
+
+        #[test]
+        fn losing_the_owner_drops_setuid_only() {
+            assert_eq!(allowed_mode(0o6755, false, true, true), 0o2755);
+            assert_eq!(allowed_mode(0o6755, true, true, true), 0o6755);
+        }
+
+        #[test]
+        fn the_temp_file_starts_private() {
+            let dir = TempDir::new("private");
+            let tmp = dir.path("tmp");
+            drop(create_temp(&tmp, true).unwrap());
+            assert_eq!(mode(&tmp), 0o600);
+        }
+
+        /// A file of ours that is saved as if its group were one we cannot set.
+        #[test]
+        fn a_group_that_cannot_be_kept_is_noticed() {
+            let roots = fs::metadata("/").unwrap();
+            let dir = TempDir::new("lostgroup");
+            let f = dir.path("note.md");
+            let file = create_temp(&f, true).unwrap();
+            if std::os::unix::fs::fchown(&file, None, Some(roots.gid())).is_ok() {
+                return cannot_run("this user may use the group of `/`");
+            }
+            // `/` is 0755 or 0555: everyone may read, but its list is not ours.
+            copy_access(&f, &roots, &file).unwrap();
+            let want = allowed_mode(roots.mode() & 0o7777, false, false, true);
+            assert_eq!(mode(&f), want);
+
+            #[cfg(target_os = "linux")]
+            if setfacl(&["-m", "u:12345:---,o::r--"], &f) {
+                let listed = dir.path("listed.md");
+                let file = create_temp(&listed, true).unwrap();
+                copy_access(&f, &roots, &file).unwrap();
+                assert_eq!(mode(&listed) & 0o077, 0);
+            }
+        }
+
+        /// Skip quietly on a developer's machine, but never in CI, where a test
+        /// that did not run would read as one that passed.
+        fn cannot_run(why: &str) {
+            assert!(std::env::var_os("CI").is_none(), "cannot run in CI: {why}");
+            eprintln!("skipped: {why}");
+        }
+
+        /// Run `setfacl`, or say why the test cannot run here.
+        #[cfg(target_os = "linux")]
+        fn setfacl(args: &[&str], path: &Path) -> bool {
+            let ran = std::process::Command::new("setfacl")
+                .args(args)
+                .arg(path)
+                .output()
+                .is_ok_and(|o| o.status.success());
+            if !ran {
+                cannot_run("no setfacl, or no ACLs on this filesystem");
+            }
+            ran
+        }
+
+        #[cfg(target_os = "linux")]
+        fn getfacl(path: &Path) -> String {
+            let out = std::process::Command::new("getfacl")
+                .args(["-cnp"])
+                .arg(path)
+                .output()
+                .unwrap();
+            String::from_utf8(out.stdout).unwrap()
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn keeps_an_access_list() {
+            // With a list, the mode's group bits are its ceiling, not the group's
+            // own access. Copying only the mode would let the group in here.
+            let dir = TempDir::new("acl");
+            let f = dir.path("note.md");
+            fs::write(&f, b"old").unwrap();
+            if !setfacl(&["-m", "u:12345:rw,g::---,o::---"], &f) {
+                return;
+            }
+            let before = getfacl(&f);
+            assert!(before.contains("user:12345:rw-") && before.contains("group::---"));
+            atomic_write(&f, b"new").unwrap();
+            assert_eq!(getfacl(&f), before);
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn does_not_pick_up_the_folders_access_list() {
+            let dir = TempDir::new("defacl");
+            let f = dir.path("note.md");
+            fs::write(&f, b"old").unwrap();
+            set_mode(&f, 0o640);
+            if !setfacl(&["-d", "-m", "u:12345:rw"], &dir.0) {
+                return;
+            }
+            let before = getfacl(&f);
+            atomic_write(&f, b"new").unwrap();
+            assert_eq!(getfacl(&f), before);
+        }
+
+        #[test]
+        fn writes_through_a_symlink() {
+            let (a, b) = (TempDir::new("link-a"), TempDir::new("link-b"));
+            let (link, target) = (a.path("note.md"), b.path("real.md"));
+            fs::write(&target, b"old").unwrap();
+            let up = Path::new("..").join(b.0.file_name().unwrap());
+            symlink(up.join("real.md"), &link).unwrap();
+            atomic_write(&link, b"new").unwrap();
+            assert!(is_link(&link));
+            assert_eq!(fs::read(&target).unwrap(), b"new");
+            assert_eq!(names(&a.0), ["note.md"]);
+            assert_eq!(names(&b.0), ["real.md"]);
+        }
+
+        #[test]
+        fn writes_through_a_chain_of_links() {
+            let dir = TempDir::new("chain");
+            fs::write(dir.path("file"), b"old").unwrap();
+            symlink("file", dir.path("b")).unwrap();
+            symlink("b", dir.path("a")).unwrap();
+            atomic_write(dir.path("a"), b"new").unwrap();
+            assert!(is_link(&dir.path("a")) && is_link(&dir.path("b")));
+            assert_eq!(fs::read(dir.path("file")).unwrap(), b"new");
+        }
+
+        #[test]
+        fn recreates_the_missing_target_of_a_link() {
+            let dir = TempDir::new("dangling");
+            symlink("gone.md", dir.path("note.md")).unwrap();
+            atomic_write(dir.path("note.md"), b"new").unwrap();
+            assert!(is_link(&dir.path("note.md")));
+            assert_eq!(fs::read(dir.path("gone.md")).unwrap(), b"new");
+        }
+
+        #[test]
+        fn refuses_a_link_loop() {
+            let dir = TempDir::new("loop");
+            symlink("b", dir.path("a")).unwrap();
+            symlink("a", dir.path("b")).unwrap();
+            assert!(atomic_write(dir.path("a"), b"new").is_err());
+            assert!(is_link(&dir.path("a")) && is_link(&dir.path("b")));
+            assert_eq!(names(&dir.0), ["a", "b"]);
+        }
     }
 }

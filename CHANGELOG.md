@@ -46,6 +46,14 @@ GitHub Release notes plus the commits that shipped in it.
 - **A note can't be given a name Toril won't open again.** Save As and Rename now ask for a
   name ending in `.md`, `.markdown`, `.html` or `.htm`. Renaming a note from `.md` to
   `.html` is refused too, because only Save As converts the text.
+- **macOS and Linux: saving no longer opens a private file to others.** A note only you could
+  read became readable by others after a save, and a script stopped being executable.
+  Permissions, owner, group and Linux access lists are now kept where the system allows
+  it. Where it does not, the saved file is never more open than the original. A file that
+  belongs to someone else still becomes yours when you save it.
+- **Saving a linked note no longer breaks the link.** If a note was a symbolic link, saving
+  replaced the link with a separate copy and left the real file out of date. Toril now
+  saves to the real file, or says so if it cannot be reached.
 - **Linux: an open folder no longer keeps Toril busy.** Reading a file counted as a change
   to the folder, so each refresh of the files pane set off the next one.
 - **Copied text no longer gains backslashes.** `[[Wiki Link]]` copied as
