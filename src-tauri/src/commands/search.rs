@@ -28,7 +28,7 @@ use vaultsearch::{Index, Query, SearchResults, SkippedFile};
 /// Starts rootless, which the crate treats as "read nothing" — so the state that
 /// exists before a folder is opened cannot be talked into reading a file.
 #[derive(Default)]
-pub struct SearchState(Mutex<Index>);
+pub struct SearchState(pub(super) Mutex<Index>);
 
 /// What the index currently holds. Returned by every command that changes it, so
 /// the frontend never has to ask a second question to find out what happened.

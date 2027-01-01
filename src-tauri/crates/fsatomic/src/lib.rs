@@ -42,11 +42,36 @@ pub fn read_to_string(path: impl AsRef<Path>) -> io::Result<String> {
 /// On success the file holds exactly `contents`. On any error the original file
 /// (if it existed) is left untouched and no partial temp file is leaked.
 pub fn atomic_write(path: impl AsRef<Path>, contents: &[u8]) -> io::Result<()> {
-    let path = &resolve_target(path.as_ref())?;
+    replace(path.as_ref(), None, contents).map(|_| ())
+}
+
+/// [`atomic_write`], but only if the file still holds exactly `expected`.
+///
+/// `Ok(false)` means it does not, and nothing was written. A missing file is an
+/// error and is not created. The check is the last thing before the swap, which
+/// leaves a very small gap: no system offers the two as one step.
+pub fn write_if_unchanged(
+    path: impl AsRef<Path>,
+    expected: &[u8],
+    contents: &[u8],
+) -> io::Result<bool> {
+    replace(path.as_ref(), Some(expected), contents)
+}
+
+fn replace(path: &Path, expected: Option<&[u8]>, contents: &[u8]) -> io::Result<bool> {
+    let path = &resolve_target(path)?;
     let dir = parent_dir(path);
 
     // Phase 1: durably write the new bytes to a temp file beside the target.
     let tmp = write_temp(dir, path, contents)?;
+
+    if let Some(expected) = expected {
+        let same = fs::read(path).map(|now| now == expected);
+        if !matches!(same, Ok(true)) {
+            let _ = fs::remove_file(&tmp);
+            return same;
+        }
+    }
 
     // Phase 2: atomically swap it into place. Clean up the temp on failure so a
     // failed save never leaves litter next to the user's note.
@@ -58,7 +83,7 @@ pub fn atomic_write(path: impl AsRef<Path>, contents: &[u8]) -> io::Result<()> {
     // Phase 3: best-effort durability of the rename itself. Directory fsync is
     // not supported everywhere (notably Windows); failure here is not fatal.
     let _ = fsync_dir(dir);
-    Ok(())
+    Ok(true)
 }
 
 /// The file a write to `path` should land on: `path` itself, or where its chain
@@ -657,5 +682,45 @@ mod tests {
             assert!(is_link(&dir.path("a")) && is_link(&dir.path("b")));
             assert_eq!(names(&dir.0), ["a", "b"]);
         }
+    }
+
+    #[test]
+    fn write_if_unchanged_writes_only_over_what_was_expected() {
+        let dir = TempDir::new("cas");
+        let note = dir.path("n.md");
+        fs::write(&note, "old\r\n").unwrap();
+        assert!(!write_if_unchanged(&note, b"old\n", b"new").unwrap());
+        assert_eq!(fs::read(&note).unwrap(), b"old\r\n");
+        assert!(write_if_unchanged(&note, b"old\r\n", b"new").unwrap());
+        assert_eq!(fs::read(&note).unwrap(), b"new");
+        assert_eq!(
+            fs::read_dir(&dir.0).unwrap().count(),
+            1,
+            "no temp file left"
+        );
+    }
+
+    #[test]
+    fn write_if_unchanged_does_not_create_a_missing_file() {
+        let dir = TempDir::new("cas-missing");
+        let note = dir.path("n.md");
+        let err = write_if_unchanged(&note, b"", b"new").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_if_unchanged_keeps_a_private_file_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new("cas-mode");
+        let note = dir.path("n.md");
+        fs::write(&note, "old").unwrap();
+        fs::set_permissions(&note, fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(write_if_unchanged(&note, b"old", b"new").unwrap());
+        assert_eq!(
+            fs::metadata(&note).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
     }
 }
