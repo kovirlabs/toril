@@ -11,6 +11,17 @@
 //!
 //! Because the target is only ever touched by the atomic rename, a crash at any
 //! earlier point leaves the original file completely intact.
+//!
+//! The swap puts a *new* file where the old one was, so whatever belonged to the
+//! old one has to be carried over by hand:
+//!
+//! - **Symlinks** are followed, and the file they lead to is the one replaced.
+//! - **Permissions, owner and group** are kept on Unix. If the group cannot be
+//!   kept, its permissions are not handed to a different group.
+//!
+//! Not kept: extended attributes, POSIX ACLs, and hard links (the other names
+//! keep the old text). A file owned by someone else becomes the saver's. On
+//! Windows a replaced file takes its folder's ACL; that is untested.
 
 use std::ffi::OsString;
 use std::fs::{self, File};
@@ -30,7 +41,7 @@ pub fn read_to_string(path: impl AsRef<Path>) -> io::Result<String> {
 /// On success the file holds exactly `contents`. On any error the original file
 /// (if it existed) is left untouched and no partial temp file is leaked.
 pub fn atomic_write(path: impl AsRef<Path>, contents: &[u8]) -> io::Result<()> {
-    let path = path.as_ref();
+    let path = &resolve_target(path.as_ref())?;
     let dir = parent_dir(path);
 
     // Phase 1: durably write the new bytes to a temp file beside the target.
@@ -49,6 +60,27 @@ pub fn atomic_write(path: impl AsRef<Path>, contents: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// The file a write to `path` should land on: `path` itself, or where its chain
+/// of symlinks ends, whether or not anything is there yet.
+///
+/// Not `canonicalize`, which fails on a missing target and returns `\\?\` paths
+/// on Windows.
+fn resolve_target(path: &Path) -> io::Result<PathBuf> {
+    const MAX_LINKS: usize = 40; // what Linux allows
+    let mut path = path.to_path_buf();
+    for _ in 0..=MAX_LINKS {
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.is_symlink() => {
+                path = parent_dir(&path).join(fs::read_link(&path)?);
+            }
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(path),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::other("too many levels of symbolic links"))
+}
+
 /// The directory that will hold both the temp file and the final target.
 fn parent_dir(path: &Path) -> &Path {
     match path.parent() {
@@ -57,14 +89,23 @@ fn parent_dir(path: &Path) -> &Path {
     }
 }
 
-/// Write `contents` to a fresh, unique temp file in `dir` and fsync it.
+/// Write `contents` to a fresh, unique temp file in `dir` and fsync it. It takes
+/// on the permissions of `target`, if that exists.
 /// Returns the temp path. The target is **not** touched.
 fn write_temp(dir: &Path, target: &Path, contents: &[u8]) -> io::Result<PathBuf> {
+    let original = match fs::metadata(target) {
+        Ok(meta) => Some(meta),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
     let tmp = unique_temp_path(dir, target);
-    let mut file = File::create(&tmp)?;
+    let mut file = create_temp(&tmp, original.is_some())?;
+    // The text goes in while only the user can read the file. Permissions come
+    // after it, because writing clears setuid and setgid.
     match file
         .write_all(contents)
         .and_then(|_| file.flush())
+        .and_then(|_| original.map_or(Ok(()), |o| copy_access(&o, &file)))
         .and_then(|_| file.sync_all())
     {
         Ok(()) => Ok(tmp),
@@ -74,6 +115,63 @@ fn write_temp(dir: &Path, target: &Path, contents: &[u8]) -> io::Result<PathBuf>
             Err(e)
         }
     }
+}
+
+/// Create the temp file, readable only by the user when `private`.
+fn create_temp(tmp: &Path, private: bool) -> io::Result<File> {
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    options.open(tmp)
+}
+
+/// Give `file` the owner, group and mode of `original`, as far as allowed.
+#[cfg(unix)]
+fn copy_access(original: &fs::Metadata, file: &File) -> io::Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
+
+    const SETUID: u32 = 0o4000;
+    let (uid, gid) = (original.uid(), original.gid());
+    let mut now = file.metadata()?;
+    if (now.uid(), now.gid()) != (uid, gid) {
+        // Only root may give a file away, but anyone may pick among their groups.
+        if fchown(file, Some(uid), Some(gid)).is_err() {
+            let _ = fchown(file, None, Some(gid));
+        }
+        now = file.metadata()?;
+    }
+
+    let mut mode = original.mode() & 0o7777;
+    if now.gid() != gid {
+        mode = mode_without_group(mode);
+    }
+    if now.uid() != uid {
+        mode &= !SETUID;
+    }
+    // Some mounts give every file one fixed mode and refuse any chmod.
+    if now.mode() & 0o7777 == mode {
+        return Ok(());
+    }
+    file.set_permissions(fs::Permissions::from_mode(mode))
+}
+
+#[cfg(not(unix))]
+fn copy_access(_original: &fs::Metadata, _file: &File) -> io::Result<()> {
+    Ok(())
+}
+
+/// `mode` for a file whose group changed: the new group gets what everyone else
+/// gets, and the special bits go.
+#[cfg(unix)]
+fn mode_without_group(mode: u32) -> u32 {
+    let other = mode & 0o007;
+    (mode & 0o700) | (other << 3) | other
 }
 
 /// Atomically move the prepared temp file over the target.
@@ -199,5 +297,138 @@ mod tests {
         std::env::set_current_dir(prev).unwrap();
         result.unwrap();
         assert_eq!(fs::read(dir.path("bare.md")).unwrap(), b"x");
+    }
+
+    #[cfg(unix)]
+    mod unix {
+        use super::*;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+
+        fn mode(p: &Path) -> u32 {
+            fs::metadata(p).unwrap().permissions().mode() & 0o7777
+        }
+
+        fn set_mode(p: &Path, mode: u32) {
+            fs::set_permissions(p, fs::Permissions::from_mode(mode)).unwrap();
+        }
+
+        fn is_link(p: &Path) -> bool {
+            fs::symlink_metadata(p).unwrap().is_symlink()
+        }
+
+        fn names(dir: &Path) -> Vec<OsString> {
+            let mut names: Vec<_> = fs::read_dir(dir)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            names.sort();
+            names
+        }
+
+        #[test]
+        fn keeps_private_and_executable_modes() {
+            let dir = TempDir::new("modes");
+            let f = dir.path("note.md");
+            for m in [0o600, 0o755, 0o640, 0o444, 0o4755] {
+                let _ = fs::remove_file(&f);
+                fs::write(&f, b"old").unwrap();
+                set_mode(&f, m);
+                atomic_write(&f, b"new").unwrap();
+                assert_eq!(mode(&f), m, "{m:o}");
+                assert_eq!(fs::read(&f).unwrap(), b"new");
+            }
+        }
+
+        #[test]
+        fn temp_file_carries_the_original_mode_before_the_swap() {
+            let dir = TempDir::new("tempmode");
+            let f = dir.path("note.md");
+            fs::write(&f, b"old").unwrap();
+            set_mode(&f, 0o600);
+            let tmp = write_temp(&dir.0, &f, b"new").unwrap();
+            assert_eq!(mode(&tmp), 0o600);
+        }
+
+        #[test]
+        fn a_new_file_gets_the_usual_default_mode() {
+            let dir = TempDir::new("newmode");
+            fs::write(dir.path("plain"), b"x").unwrap();
+            atomic_write(dir.path("note.md"), b"x").unwrap();
+            assert_eq!(mode(&dir.path("note.md")), mode(&dir.path("plain")));
+        }
+
+        #[test]
+        fn keeps_a_group_the_user_belongs_to() {
+            let dir = TempDir::new("group");
+            let f = dir.path("note.md");
+            fs::write(&f, b"old").unwrap();
+            let own = fs::metadata(&f).unwrap().gid();
+            // Needs a second group to hand the file to. `id -G` lists ours.
+            let ids = std::process::Command::new("id").arg("-G").output().unwrap();
+            let ids = String::from_utf8(ids.stdout).unwrap();
+            let Some(other) = ids
+                .split_whitespace()
+                .filter_map(|g| g.parse::<u32>().ok())
+                .find(|g| *g != own && std::os::unix::fs::chown(&f, None, Some(*g)).is_ok())
+            else {
+                eprintln!("skipped: this user has only one usable group");
+                return;
+            };
+            set_mode(&f, 0o640);
+            atomic_write(&f, b"new").unwrap();
+            assert_eq!(fs::metadata(&f).unwrap().gid(), other);
+            assert_eq!(mode(&f), 0o640);
+        }
+
+        #[test]
+        fn losing_the_group_never_widens_access() {
+            assert_eq!(mode_without_group(0o640), 0o600);
+            assert_eq!(mode_without_group(0o664), 0o644);
+            assert_eq!(mode_without_group(0o6755), 0o755);
+        }
+
+        #[test]
+        fn writes_through_a_symlink() {
+            let (a, b) = (TempDir::new("link-a"), TempDir::new("link-b"));
+            let (link, target) = (a.path("note.md"), b.path("real.md"));
+            fs::write(&target, b"old").unwrap();
+            let up = Path::new("..").join(b.0.file_name().unwrap());
+            symlink(up.join("real.md"), &link).unwrap();
+            atomic_write(&link, b"new").unwrap();
+            assert!(is_link(&link));
+            assert_eq!(fs::read(&target).unwrap(), b"new");
+            assert_eq!(names(&a.0), ["note.md"]);
+            assert_eq!(names(&b.0), ["real.md"]);
+        }
+
+        #[test]
+        fn writes_through_a_chain_of_links() {
+            let dir = TempDir::new("chain");
+            fs::write(dir.path("file"), b"old").unwrap();
+            symlink("file", dir.path("b")).unwrap();
+            symlink("b", dir.path("a")).unwrap();
+            atomic_write(dir.path("a"), b"new").unwrap();
+            assert!(is_link(&dir.path("a")) && is_link(&dir.path("b")));
+            assert_eq!(fs::read(dir.path("file")).unwrap(), b"new");
+        }
+
+        #[test]
+        fn recreates_the_missing_target_of_a_link() {
+            let dir = TempDir::new("dangling");
+            symlink("gone.md", dir.path("note.md")).unwrap();
+            atomic_write(dir.path("note.md"), b"new").unwrap();
+            assert!(is_link(&dir.path("note.md")));
+            assert_eq!(fs::read(dir.path("gone.md")).unwrap(), b"new");
+        }
+
+        #[test]
+        fn refuses_a_link_loop() {
+            let dir = TempDir::new("loop");
+            symlink("b", dir.path("a")).unwrap();
+            symlink("a", dir.path("b")).unwrap();
+            assert!(atomic_write(dir.path("a"), b"new").is_err());
+            assert!(is_link(&dir.path("a")) && is_link(&dir.path("b")));
+            assert_eq!(names(&dir.0), ["a", "b"]);
+        }
     }
 }
