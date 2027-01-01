@@ -7,6 +7,7 @@
 // the canon that ships.
 import type { Editor } from "@milkdown/kit/core";
 import { remarkStringifyOptionsCtx } from "@milkdown/kit/core";
+import { useMath } from "./math";
 
 /**
  * remark-stringify options defining Toril's canonical output.
@@ -39,7 +40,7 @@ const CANONICAL_STRINGIFY_OPTIONS = {
  * removing another.
  */
 export function useCanonical(editor: Editor): Editor {
-  return editor.config((ctx) => {
+  return useMath(editor).config((ctx) => {
     ctx.set(remarkStringifyOptionsCtx, {
       ...ctx.get(remarkStringifyOptionsCtx),
       ...CANONICAL_STRINGIFY_OPTIONS,

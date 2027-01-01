@@ -598,6 +598,13 @@ reads. None is glamorous; all of them are what a heavy daily user hits first.
   Each needs a fixture pinning today's behavior before it is changed, as with every
   `normalized` entry.
 
+- [x] **H0c. `fix/math-escapes`** — saving an edited note damaged LaTeX math. A §3 bug in every
+  version through v1.1.3. Inside `$…$` and `$$…$$`, `\{`, `\}`, `\,`, `\%` and `\|` lost their
+  backslash, `\\` in the middle of a line became `\`, and a line starting with `+` in a `$$`
+  block was saved with `-`. Preservation only; rendering stays branch 14.
+  - *Gate:* `tests/math.test.ts`.
+  - *Open:* the two limits in CLAUDE.md §0.
+
 - [ ] **H1. `feat/repair-escaped-syntax`** — a vault-wide, **explicit** action that finds
   notes damaged by pre-H0 saves (`\[\[`, `!\[\[`, `> \[!`) and repairs them. It shows the
   list and per-file diff first, snapshots every file before writing, and writes atomically.

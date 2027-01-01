@@ -38,6 +38,13 @@ GitHub Release notes plus the commits that shipped in it.
   **Edit → Copy as Rich Text** (Ctrl+Shift+C).
 
 ### Fixed
+- **Saving a note no longer damages LaTeX math.** When you edited a note and saved it, math
+  anywhere in that note could lose characters: `$\{1, 2\}$` became `${1, 2}$`, `50\%` became
+  `50%`, and a line starting with `+` in a `$$` block could become `-`. Math is now saved as
+  you wrote it. Toril still shows it as text rather than drawing it.
+
+  Toril cannot tell which characters an earlier version removed. If a note with math looks
+  wrong, the **History** panel may still hold the copy from before that save.
 - **Toril no longer damages files it can't edit.** A `.yaml`, `.json` or other file opened
   with Toril was read as Markdown, and saving rewrote it: indentation was lost and
   backslashes were added. Toril now says it can't edit the file and leaves it alone.

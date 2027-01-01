@@ -18,6 +18,8 @@
 // Pure — no DOM, no Milkdown — so the search is gated headlessly with a fake
 // `sameDoc` (tests/escapes.test.ts); `serializer.ts` supplies the real parser.
 
+import { mathRanges } from "./math";
+
 /** One removable piece of the serializer's output: the indices to delete. */
 interface Candidate {
   readonly drop: readonly number[];
@@ -38,7 +40,7 @@ const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
 const AUTOLINK = /<((?:https?:\/\/|mailto:|www\.)[^\s<>]+|[^\s@<>]+@[^\s@<>]+\.[^\s<>]+)>/g;
 
 // A fence opener/closer, allowing for blockquote and list-item prefixes.
-const FENCE = /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})/;
+export const FENCE = /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})/;
 
 /**
  * Collect candidate removals outside code. Code is skipped only to save parses:
@@ -46,6 +48,19 @@ const FENCE = /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})/;
  * rejected by verification anyway.
  */
 export function findCandidates(md: string): Candidate[] {
+  const math = mathRanges(md);
+  const all = scanCandidates(md);
+  if (math.length === 0) return all;
+  // Inside math a backslash is content too, and there can be dozens: each one
+  // tried is a parse, and the budget is better spent on the rest of the block.
+  let m = 0;
+  return all.filter(({ drop: [at] }) => {
+    while (m < math.length && math[m].end <= at) m++;
+    return m === math.length || at < math[m].start;
+  });
+}
+
+function scanCandidates(md: string): Candidate[] {
   const out: Candidate[] = [];
   let fence: string | null = null;
   let lineStart = 0;
@@ -86,7 +101,7 @@ function scanLine(line: string, offset: number, out: Candidate[]): void {
 }
 
 /** [start, end) of each inline code span on a line (backtick runs of equal length). */
-function codeSpans(line: string): Array<[number, number]> {
+export function codeSpans(line: string): Array<[number, number]> {
   const spans: Array<[number, number]> = [];
   let i = 0;
   while (i < line.length) {
