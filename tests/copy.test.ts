@@ -9,7 +9,7 @@ import { AllSelection, NodeSelection, TextSelection, type Selection } from "@mil
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { copyAsRichText } from "../src/editor/copy";
 import { createEditor } from "../src/editor/milkdown";
-import { htmlToDoc } from "../src/editor/html-serializer";
+import { docToHtml, htmlToDoc } from "../src/editor/html-serializer";
 import { docToMarkdown, markdownToDoc } from "../src/editor/serializer";
 
 let editor: Editor | null = null;
@@ -195,6 +195,10 @@ describe("Copy as Rich Text", () => {
   });
 });
 
+function paste(view: EditorView, data: Map<string, string>): void {
+  view.dom.dispatchEvent(clipboardEvent("paste", data));
+}
+
 function positions(view: EditorView, type: RegExp): number[] {
   const found: number[] = [];
   view.state.doc.descendants((node, pos) => {
@@ -202,6 +206,81 @@ function positions(view: EditorView, type: RegExp): number[] {
   });
   return found;
 }
+
+describe("table cells", () => {
+  // Header cells are 0-2, then 1 **2** 3, then 4 5 6.
+  const TABLE = "| a | b | c |\n| - | - | - |\n| 1 | **2** | 3 |\n| 4 | 5 | 6 |\n\nend\n";
+
+  async function mountTable(): Promise<{ view: EditorView; cells: (from: number, to: number) => void }> {
+    const view = await mount(TABLE);
+    const at = positions(view, /^table_(cell|header)$/);
+    return { view, cells: (from, to) => select(view, CellSelection.create(view.state.doc, at[from], at[to])) };
+  }
+
+  const rows = () =>
+    docToMarkdown(editor!)
+      .split("\n")
+      .filter((line) => line.startsWith("|") && !/^[|\s:-]+$/.test(line))
+      .map((line) => line.replace(/ +/g, " "));
+
+  it("copies one cell as its text, not as a one-cell table", async () => {
+    const { view, cells } = await mountTable();
+    cells(3, 3);
+    expect(fire(view, "copy").get("text/plain")).toBe("1");
+    cells(4, 4);
+    expect(fire(view, "copy").get("text/plain")).toBe("**2**");
+  });
+
+  it("pastes cells over other cells as cells, never as markdown syntax", async () => {
+    const { view, cells } = await mountTable();
+    cells(4, 5);
+    const data = fire(view, "copy");
+    cells(7, 8);
+    paste(view, data);
+    expect(rows()).toEqual(["| a | b | c |", "| 1 | **2** | 3 |", "| 4 | **2** | 3 |"]);
+  });
+
+  it("pastes cells from the caret's cell onward", async () => {
+    const { view, cells } = await mountTable();
+    cells(4, 5);
+    const data = fire(view, "copy");
+    select(view, TextSelection.create(view.state.doc, positions(view, /^table_cell$/)[3] + 2));
+    paste(view, data);
+    expect(rows()).toEqual(["| a | b | c |", "| 1 | **2** | 3 |", "| **2** | 3 | 6 |"]);
+  });
+
+  it("moves cells between the header and the body", async () => {
+    const { view, cells } = await mountTable();
+    cells(0, 1);
+    let data = fire(view, "copy");
+    cells(6, 7);
+    paste(view, data);
+    expect(rows()[2]).toBe("| a | b | 6 |");
+    cells(4, 5);
+    data = fire(view, "copy");
+    cells(0, 1);
+    paste(view, data);
+    expect(rows()[0]).toBe("| **2** | 3 | c |");
+  });
+
+  it("fills every selected cell with a formatted phrase", async () => {
+    const { view, cells } = await mountTable();
+    selectText(view, "2");
+    const data = fire(view, "copy");
+    cells(7, 8);
+    paste(view, data);
+    expect(rows()[2]).toBe("| 4 | **2** | **2** |");
+  });
+
+  it("pastes cells outside a table as the table they were copied as", async () => {
+    const { view, cells } = await mountTable();
+    cells(4, 8);
+    const data = fire(view, "copy");
+    markdownToDoc(editor!, "");
+    paste(view, data);
+    expect(docToMarkdown(editor!).trim()).toBe(data.get("text/plain"));
+  });
+});
 
 describe("selections that carried the wrong markers or lost their breaks", () => {
   it("copies inner list items without the outer marker", async () => {
@@ -216,5 +295,73 @@ describe("selections that carried the wrong markers or lost their breaks", () =>
     htmlToDoc(editor!, "<details><summary>S</summary><p>body</p></details><dl><dt>t</dt><dd><p>d</p></dd></dl><p>z</p>");
     select(view, new AllSelection(view.state.doc));
     expect(fire(view, "copy").get("text/plain")).toBe("S\n\nbody\n\nt\n\nd\n\nz");
+  });
+});
+
+describe("a rich copy pasted back into Toril", () => {
+  it("is as exact as a plain one", async () => {
+    const view = await mount("t ![x](a.png) u\n");
+    select(view, new AllSelection(view.state.doc));
+    const data = fire(view, "copy");
+    data.set("text/html", view.serializeForClipboard(view.state.selection.content()).dom.innerHTML);
+    markdownToDoc(editor!, "");
+    paste(view, data);
+    expect(docToMarkdown(editor!).trim()).toBe("t ![x](a.png) u");
+  });
+
+  it("still yields to HTML from another app, even when the text matches", async () => {
+    const view = await mount("same\n");
+    selectText(view, "same");
+    const data = fire(view, "copy");
+    data.set("text/html", "<p><strong>same</strong></p>");
+    markdownToDoc(editor!, "");
+    paste(view, data);
+    expect(docToMarkdown(editor!).trim()).toBe("**same**");
+  });
+});
+
+describe("other shapes a copy has to survive", () => {
+  it("keeps line breaks and images inside a partial selection", async () => {
+    const view = await mount("one\\\ntwo ![alt](a.png) end **b**\n");
+    const [p] = positions(view, /^paragraph$/);
+    select(view, TextSelection.create(view.state.doc, p + 2, p + 10));
+    expect(fire(view, "copy").get("text/plain")).toBe("ne\\\ntwo ![alt](a.png)");
+  });
+
+  it.each([
+    ["table", "| a | b |\n| - | - |\n| 1 | 2 |", "\n\nend\n"],
+    ["image", "![x](y.png)", "\n\nend\n"],
+  ])("cuts a whole %s and puts it back", async (type, md, rest) => {
+    const view = await mount(md + rest);
+    select(view, NodeSelection.create(view.state.doc, positions(view, new RegExp(`^${type}$`))[0]));
+    const data = fire(view, "cut");
+    expect(data.get("text/plain")).toBe(md);
+    expect(positions(view, new RegExp(`^${type}$`))).toEqual([]);
+    expect(view.state.doc.textContent).toBe("end");
+    markdownToDoc(editor!, "");
+    paste(view, data);
+    expect(docToMarkdown(editor!).trim()).toBe(md);
+  });
+
+  it("keeps a callout and a highlight, which markdown cannot spell", async () => {
+    const view = await mount("");
+    const html = '<div class="callout callout-tip"><p>a <mark>lit</mark> word</p></div>';
+    htmlToDoc(editor!, html);
+    select(view, NodeSelection.create(view.state.doc, 0));
+    const data = fire(view, "copy");
+    expect(data.get("text/plain")).toBe("a lit word");
+    markdownToDoc(editor!, "");
+    paste(view, data);
+    expect(docToHtml(editor!)).toContain(html);
+  });
+
+  it("joins a phrase into the middle of a paragraph", async () => {
+    const view = await mount("some **bold** words\n\nStart end\n");
+    selectText(view, "bold words");
+    const data = fire(view, "copy");
+    selectText(view, "Start ");
+    select(view, TextSelection.create(view.state.doc, view.state.selection.to));
+    paste(view, data);
+    expect(docToMarkdown(editor!)).toBe("some **bold** words\n\nStart **bold** wordsend\n");
   });
 });

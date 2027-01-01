@@ -264,6 +264,11 @@ Toril itself performed, and whether the version history actually followed the fi
       use Ctrl+Shift+C. If the webview refuses it, consider writing the clipboard from Rust.
 - [ ] **F4.** Ctrl+X removes the text; Ctrl+V puts it back identically; Ctrl+Z undoes each.
 - [ ] **F5.** Edit → Copy and the right-click Copy behave the same as Ctrl+C.
+- [ ] **F6.** Select two table cells, Ctrl+C, select two others, Ctrl+V: the values land in
+      the cells. Ctrl+Z restores them.
+
+F1, F2, F4 and F6 passed in headless Chromium against the dev harness on 2027-01-01, with a
+rich text field standing in for Word and Teams. WebView2 and WebKitGTK are still unverified.
 
 ---
 

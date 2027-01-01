@@ -27,6 +27,8 @@ GitHub Release notes plus the commits that shipped in it.
   `.html` document was copied or exported, a summary or term ran into the text after it.
 - **Copying items from a nested list no longer doubles the marker.** Two inner items copied
   as `- - b`.
+- **Table cells can be copied and pasted.** Pasting cells onto other cells did nothing. They
+  now land in place, and one copied cell gives just its text.
 
 ### Security
 - **Updated three libraries with published security advisories. Installed copies of
