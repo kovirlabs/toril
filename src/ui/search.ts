@@ -181,6 +181,31 @@ export class SearchBar {
     this.findInput.select();
   }
 
+  /**
+   * Open the bar on `query` — how a vault-search result lands inside the note.
+   *
+   * The panel deliberately hands over the *text* rather than a line number.
+   * There is no line number to jump to in a WYSIWYG surface: the doc is a
+   * ProseMirror tree, and mapping a line of markdown source onto a position in
+   * it would be a second, divergent parse of the same file (§3.2). Re-finding
+   * the text in the doc that is actually open is simpler.
+   *
+   * It cannot always be found: text that crosses formatting, or sits in the
+   * properties, is not one run in the doc. The bar stays shut then, rather than
+   * saying "No results" about a note that was just listed as one.
+   */
+  openWith(query: string): void {
+    this.findInput.value = query;
+    this.setQuery(query);
+    if (this.matches().length === 0) {
+      this.close();
+      return;
+    }
+    this.container.hidden = false;
+    this.findInput.focus();
+    this.findInput.select();
+  }
+
   close(): void {
     this.container.hidden = true;
     this.setQuery(""); // clear highlights

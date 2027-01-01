@@ -1,7 +1,7 @@
 # On-Device Verification
 
 CI covers the headless gates: `pnpm typecheck` / `test` / `build` and `cargo test` over
-the ten logic crates, on Ubuntu and Windows (CLAUDE.md §8). A green PR means those
+the eleven logic crates, on Ubuntu and Windows (CLAUDE.md §8). A green PR means those
 passed — **not** that the app was driven.
 
 This file is the standing list of what a green PR cannot tell you: interactive flows
@@ -269,6 +269,19 @@ Toril itself performed, and whether the version history actually followed the fi
 
 F1, F2, F4 and F6 passed in headless Chromium against the dev harness on 2027-01-01, with a
 rich text field standing in for Word and Teams. WebView2 and WebKitGTK are still unverified.
+
+## G. Vault search (`feat/vault-search`, 2027-01-01)
+
+- [ ] **G1.** Open a real folder, press Ctrl+Shift+F, search for a word, click a result: the
+      note opens with the word highlighted.
+- [ ] **G2.** Edit and save a note, and change another from outside Toril. Both new texts are
+      found within a second.
+- [ ] **G3.** Delete a note from the files pane, then search for its text: no result. Undo,
+      and it is found again.
+- [ ] **G4.** View → Search Panel shows a tick only while the Search tab is showing.
+- [ ] **G5.** Linux: leave a folder open and idle. Toril's CPU use stays near zero.
+- [ ] **G6.** On your largest folder, and on a network drive if you use one: note whether the
+      window freezes while the folder opens. Indexing runs on the main thread.
 
 ---
 
