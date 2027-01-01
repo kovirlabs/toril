@@ -72,6 +72,13 @@ fn resolve_target(path: &Path) -> io::Result<PathBuf> {
     for _ in 0..=MAX_LINKS {
         match fs::symlink_metadata(&path) {
             Ok(meta) if meta.is_symlink() => {
+                // Ask the system to follow it first. In a shared folder such as
+                // `/tmp`, Linux refuses a link that another user put there, and
+                // reading the link ourselves would get round that.
+                match fs::metadata(&path) {
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                    _ => {}
+                }
                 path = parent_dir(&path).join(fs::read_link(&path)?);
             }
             Ok(_) => return Ok(path),
@@ -138,7 +145,6 @@ fn create_temp(tmp: &Path, private: bool) -> io::Result<File> {
 fn copy_access(target: &Path, original: &fs::Metadata, file: &File) -> io::Result<()> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
 
-    const SETUID: u32 = 0o4000;
     let (uid, gid) = (original.uid(), original.gid());
     let mut now = file.metadata()?;
     if (now.uid(), now.gid()) != (uid, gid) {
@@ -149,28 +155,26 @@ fn copy_access(target: &Path, original: &fs::Metadata, file: &File) -> io::Resul
         now = file.metadata()?;
     }
 
-    let mut mode = original.mode() & 0o7777;
-    if now.gid() != gid {
-        mode = mode_without_group(mode);
-    }
-    if now.uid() != uid {
-        mode &= !SETUID;
-    }
-    // With an access list, the group bits are the most that anyone on the list
-    // may have, and not what the group has. Without the list they would mislead.
+    let (same_owner, same_group) = (now.uid() == uid, now.gid() == gid);
     #[cfg(target_os = "linux")]
-    if acl::copy(target, file, now.gid() == gid).is_err() {
-        mode &= !0o070;
-    }
+    let list_kept = acl::copy(target, file, same_group).is_ok();
     #[cfg(not(target_os = "linux"))]
-    let _ = target;
-    // Setting a list changes the mode, so look again.
-    now = file.metadata()?;
-    // Some mounts give every file one fixed mode and refuse any chmod.
-    if now.mode() & 0o7777 == mode {
+    let list_kept = {
+        let _ = target;
+        true
+    };
+    let mode = allowed_mode(original.mode() & 0o7777, same_owner, same_group, list_kept);
+
+    // Setting a list changes the mode, so look again. Some mounts give every file
+    // one fixed mode and refuse any chmod; that only matters if it is too open.
+    let now = file.metadata()?.mode() & 0o7777;
+    if now == mode {
         return Ok(());
     }
-    file.set_permissions(fs::Permissions::from_mode(mode))
+    match file.set_permissions(fs::Permissions::from_mode(mode)) {
+        Err(e) if now & !mode != 0 => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// POSIX access lists, which Linux keeps in an extended attribute. The standard
@@ -207,23 +211,28 @@ mod acl {
         fn fremovexattr(fd: c_int, name: *const c_char) -> c_int;
     }
 
-    /// Make the access list of `to` match that of `from`. If `from` has none, or
-    /// `keep` is false, clear the one `to` may have inherited from its folder.
-    pub fn copy(from: &Path, to: &File, keep: bool) -> io::Result<()> {
-        let list = if keep { read(from)? } else { None };
+    /// Give `to` the access list of `from`, or none if `from` has none. An error
+    /// means a list was lost: it could not be copied, or `same_group` is false and
+    /// its entry for the group would now describe a different one.
+    pub fn copy(from: &Path, to: &File, same_group: bool) -> io::Result<()> {
         let fd = to.as_raw_fd();
-        let done = match &list {
-            // SAFETY: `fd` is open for the length of the call, NAME ends in NUL,
-            // and the pointer and length describe `list`.
-            Some(l) => unsafe { fsetxattr(fd, NAME.as_ptr(), l.as_ptr().cast(), l.len(), 0) },
-            // SAFETY: as above.
-            None => unsafe { fremovexattr(fd, NAME.as_ptr()) },
-        };
-        match (done, list) {
-            (0, _) => Ok(()),
-            (_, None) => none_if_absent(io::Error::last_os_error()).map(|_| ()),
-            (_, Some(_)) => Err(io::Error::last_os_error()),
+        // Clear the list `to` may have inherited from its folder.
+        // SAFETY: `fd` is open for the length of the call and NAME ends in NUL.
+        if unsafe { fremovexattr(fd, NAME.as_ptr()) } != 0 {
+            none_if_absent(io::Error::last_os_error())?;
         }
+        let Some(list) = read(from)? else {
+            return Ok(());
+        };
+        if !same_group {
+            return Err(io::Error::other("the group changed"));
+        }
+        // SAFETY: as above, and the pointer and length describe `list`.
+        let done = unsafe { fsetxattr(fd, NAME.as_ptr(), list.as_ptr().cast(), list.len(), 0) };
+        if done != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 
     fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
@@ -260,12 +269,24 @@ fn copy_access(_target: &Path, _original: &fs::Metadata, _file: &File) -> io::Re
     Ok(())
 }
 
-/// `mode` for a file whose group changed: the new group gets what everyone else
-/// gets, and the special bits go.
+/// The mode a saved file may have, given what could be carried over. It never
+/// lets in anyone the original kept out.
 #[cfg(unix)]
-fn mode_without_group(mode: u32) -> u32 {
-    let other = mode & 0o007;
-    (mode & 0o700) | (other << 3) | other
+fn allowed_mode(mut mode: u32, same_owner: bool, same_group: bool, list_kept: bool) -> u32 {
+    if !same_group {
+        // The old group's members now count as everyone else, and the new group
+        // has no claim to more than that.
+        let other = mode & (mode >> 3) & 0o007;
+        mode = (mode & 0o700) | (other << 3) | other;
+    }
+    if !list_kept {
+        // It may have blocked someone whom "everyone else" would let in.
+        mode &= !0o077;
+    }
+    if !same_owner {
+        mode &= !0o4000; // setuid
+    }
+    mode
 }
 
 /// Atomically move the prepared temp file over the target.
@@ -465,6 +486,7 @@ mod tests {
                 .filter_map(|g| g.parse::<u32>().ok())
                 .find(|g| *g != own && std::os::unix::fs::chown(&f, None, Some(*g)).is_ok())
             else {
+                // Not `cannot_run`: a CI user may well have a single group.
                 eprintln!("skipped: this user has only one usable group");
                 return;
             };
@@ -476,9 +498,64 @@ mod tests {
 
         #[test]
         fn losing_the_group_never_widens_access() {
-            assert_eq!(mode_without_group(0o640), 0o600);
-            assert_eq!(mode_without_group(0o664), 0o644);
-            assert_eq!(mode_without_group(0o6755), 0o755);
+            let lost = |mode| allowed_mode(mode, true, false, true);
+            assert_eq!(lost(0o640), 0o600);
+            assert_eq!(lost(0o664), 0o644);
+            assert_eq!(lost(0o6755), 0o755);
+            // The group was shut out, and its members are now "everyone else".
+            assert_eq!(lost(0o604), 0o600);
+        }
+
+        #[test]
+        fn losing_the_access_list_leaves_only_the_owner() {
+            // The list may have blocked someone whom "everyone else" lets in.
+            assert_eq!(allowed_mode(0o664, true, true, false), 0o600);
+            assert_eq!(allowed_mode(0o664, true, false, false), 0o600);
+        }
+
+        #[test]
+        fn losing_the_owner_drops_setuid_only() {
+            assert_eq!(allowed_mode(0o6755, false, true, true), 0o2755);
+            assert_eq!(allowed_mode(0o6755, true, true, true), 0o6755);
+        }
+
+        #[test]
+        fn the_temp_file_starts_private() {
+            let dir = TempDir::new("private");
+            let tmp = dir.path("tmp");
+            drop(create_temp(&tmp, true).unwrap());
+            assert_eq!(mode(&tmp), 0o600);
+        }
+
+        /// A file of ours that is saved as if its group were one we cannot set.
+        #[test]
+        fn a_group_that_cannot_be_kept_is_noticed() {
+            let roots = fs::metadata("/").unwrap();
+            let dir = TempDir::new("lostgroup");
+            let f = dir.path("note.md");
+            let file = create_temp(&f, true).unwrap();
+            if std::os::unix::fs::fchown(&file, None, Some(roots.gid())).is_ok() {
+                return cannot_run("this user may use the group of `/`");
+            }
+            // `/` is 0755 or 0555: everyone may read, but its list is not ours.
+            copy_access(&f, &roots, &file).unwrap();
+            let want = allowed_mode(roots.mode() & 0o7777, false, false, true);
+            assert_eq!(mode(&f), want);
+
+            #[cfg(target_os = "linux")]
+            if setfacl(&["-m", "u:12345:---,o::r--"], &f) {
+                let listed = dir.path("listed.md");
+                let file = create_temp(&listed, true).unwrap();
+                copy_access(&f, &roots, &file).unwrap();
+                assert_eq!(mode(&listed) & 0o077, 0);
+            }
+        }
+
+        /// Skip quietly on a developer's machine, but never in CI, where a test
+        /// that did not run would read as one that passed.
+        fn cannot_run(why: &str) {
+            assert!(std::env::var_os("CI").is_none(), "cannot run in CI: {why}");
+            eprintln!("skipped: {why}");
         }
 
         /// Run `setfacl`, or say why the test cannot run here.
@@ -490,7 +567,7 @@ mod tests {
                 .output()
                 .is_ok_and(|o| o.status.success());
             if !ran {
-                eprintln!("skipped: no setfacl, or no ACLs on this filesystem");
+                cannot_run("no setfacl, or no ACLs on this filesystem");
             }
             ran
         }

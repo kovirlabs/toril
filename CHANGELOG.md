@@ -18,12 +18,14 @@ GitHub Release notes plus the commits that shipped in it.
   **Edit → Copy as Rich Text** (Ctrl+Shift+C).
 
 ### Fixed
-- **macOS and Linux: saving no longer changes who can read a file.** A note only you could
+- **macOS and Linux: saving no longer opens a private file to others.** A note only you could
   read became readable by others after a save, and a script stopped being executable.
-  Permissions, owner and group are now kept.
+  Permissions, owner, group and Linux access lists are now kept where the system allows
+  it. Where it does not, the saved file is never more open than the original. A file that
+  belongs to someone else still becomes yours when you save it.
 - **Saving a linked note no longer breaks the link.** If a note was a symbolic link, saving
   replaced the link with a separate copy and left the real file out of date. Toril now
-  saves to the real file.
+  saves to the real file, or says so if it cannot be reached.
 - **Copied text no longer gains backslashes.** `[[Wiki Link]]` copied as
   `\[\[Wiki Link]]` and `snake_case` as `snake\_case`. Copying now uses the same
   conversion as saving, which was fixed in v1.1.2.
