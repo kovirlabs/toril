@@ -12,6 +12,7 @@ import { listener, listenerCtx } from "@milkdown/kit/plugin/listener";
 import { $prose } from "@milkdown/kit/utils";
 import { EditorState, Plugin, PluginKey, TextSelection, type Selection } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
+import { copyPlugin } from "./copy";
 import { emoji } from "./emoji";
 import { nord } from "@milkdown/theme-nord";
 import { searchPlugin } from "../ui/search";
@@ -220,8 +221,10 @@ export function createEditor(options: CreateEditorOptions): Promise<Editor> {
   // Pasting markdown as plain text used to arrive literally — `**bold**`,
   // `## Heading` — in a markdown editor. This parses text/plain through the same
   // parser that opens files (§3.2), leaves HTML pastes on ProseMirror's
-  // schema-limited path, and pastes literally inside a code block. It also
-  // makes a copy *out* of Toril put markdown, not bare text, on the clipboard.
-  editor = editor.use(clipboard);
+  // schema-limited path, and pastes literally inside a code block.
+  //
+  // `copyPlugin` goes first: it owns what a copy *out* of Toril puts on the
+  // clipboard (plain markdown, no HTML twin), and its handlers must win.
+  editor = editor.use(copyPlugin).use(clipboard);
   return editor.create();
 }

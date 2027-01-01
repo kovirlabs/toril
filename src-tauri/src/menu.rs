@@ -213,6 +213,10 @@ fn build_with_recent<R: Runtime>(app: &AppHandle<R>, recent: &[String]) -> tauri
         .separator()
         .cut()
         .copy()
+        // No accelerator on purpose: Ctrl+Shift+C is handled in the webview,
+        // where a copy counts as user-initiated. If the menu took the key first
+        // and the webview refused it, the dedupe would swallow the one that works.
+        .text("menu_copy_rich", "Copy as &Rich Text")
         .paste()
         .select_all()
         .build()?;

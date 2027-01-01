@@ -11,6 +11,25 @@ GitHub Release notes plus the commits that shipped in it.
 
 ## [Unreleased]
 
+### Changed
+- **Copy now gives you plain Markdown.** Copying used to put formatted HTML on the
+  clipboard beside the Markdown, and most apps pasted the HTML. Ctrl+C and Ctrl+X now
+  copy Markdown only. To paste formatted text into Word, email or chat, use the new
+  **Edit → Copy as Rich Text** (Ctrl+Shift+C).
+
+### Fixed
+- **Copied text no longer gains backslashes.** `[[Wiki Link]]` copied as
+  `\[\[Wiki Link]]` and `snake_case` as `snake\_case`. Copying now uses the same
+  conversion as saving, which was fixed in v1.1.2.
+- **Copying part of a line keeps its formatting.** Copying one bold word gave `bold`;
+  it now gives `**bold**`. Copying a whole heading keeps its `#` marks.
+- **Collapsible sections and definition lists keep their line breaks as Markdown.** When an
+  `.html` document was copied or exported, a summary or term ran into the text after it.
+- **Copying items from a nested list no longer doubles the marker.** Two inner items copied
+  as `- - b`.
+- **Table cells can be copied and pasted.** Pasting cells onto other cells did nothing. They
+  now land in place, and one copied cell gives just its text.
+
 ### Security
 - **Updated three libraries with published security advisories. Installed copies of
   Toril were not exposed to any of them.**

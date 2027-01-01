@@ -8,6 +8,7 @@
 // hand-rolling a schema (§11).
 import type { Editor } from "@milkdown/kit/core";
 import { editorViewCtx, parserCtx, serializerCtx } from "@milkdown/kit/core";
+import type { Ctx } from "@milkdown/kit/ctx";
 import type { Node } from "@milkdown/kit/prose/model";
 import { replaceAll } from "@milkdown/kit/utils";
 import { minimizeEscapes } from "./escapes";
@@ -25,30 +26,36 @@ import { minimizeEscapes } from "./escapes";
  * live doc only where remark's round trip is already lossy.
  */
 export function docToMarkdown(editor: Editor): string {
-  return editor.action((ctx) => {
-    const serializer = ctx.get(serializerCtx);
-    const parser = ctx.get(parserCtx);
-    const live = ctx.get(editorViewCtx).state.doc;
-    const escaped = serializer(live);
+  return editor.action((ctx) => nodeToMarkdown(ctx, ctx.get(editorViewCtx).state.doc));
+}
 
-    let escapedDoc: Node | null = null;
-    let lastRef: string | null = null;
-    let lastRefDoc: Node | null = null;
-    return minimizeEscapes(escaped, (candidate, reference) => {
-      const parsed = parser(candidate);
-      if (reference === escaped) {
-        if (parsed.eq(live)) return true;
-        escapedDoc ??= parser(escaped);
-        return parsed.eq(escapedDoc);
-      }
-      // A block, verified standalone. Bisection re-tests against the same
-      // reference many times, so keep its parse.
-      if (reference !== lastRef) {
-        lastRef = reference;
-        lastRefDoc = parser(reference);
-      }
-      return lastRefDoc !== null && parsed.eq(lastRefDoc);
-    });
+/**
+ * The same conversion for any document node: the live document on save, or one
+ * built from the selection on copy (`copy.ts`). Shared so a copied note carries
+ * exactly the markdown a saved one does.
+ */
+export function nodeToMarkdown(ctx: Ctx, live: Node): string {
+  const serializer = ctx.get(serializerCtx);
+  const parser = ctx.get(parserCtx);
+  const escaped = serializer(live);
+
+  let escapedDoc: Node | null = null;
+  let lastRef: string | null = null;
+  let lastRefDoc: Node | null = null;
+  return minimizeEscapes(escaped, (candidate, reference) => {
+    const parsed = parser(candidate);
+    if (reference === escaped) {
+      if (parsed.eq(live)) return true;
+      escapedDoc ??= parser(escaped);
+      return parsed.eq(escapedDoc);
+    }
+    // A block, verified standalone. Bisection re-tests against the same
+    // reference many times, so keep its parse.
+    if (reference !== lastRef) {
+      lastRef = reference;
+      lastRefDoc = parser(reference);
+    }
+    return lastRefDoc !== null && parsed.eq(lastRefDoc);
   });
 }
 
