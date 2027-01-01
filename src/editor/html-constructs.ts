@@ -100,8 +100,9 @@ export const summarySchema = $nodeSchema("summary", () => ({
   parseMarkdown: neverParsesMarkdown,
   toMarkdown: {
     match: (node) => node.type.name === "summary",
+    // Inline content needs a paragraph, or it runs into the block after it.
     runner: (state, node) => {
-      state.next(node.content);
+      state.openNode("paragraph").next(node.content).closeNode();
     },
   },
 }));
@@ -137,8 +138,9 @@ export const definitionTermSchema = $nodeSchema("definition_term", () => ({
   parseMarkdown: neverParsesMarkdown,
   toMarkdown: {
     match: (node) => node.type.name === "definition_term",
+    // Inline content needs a paragraph, or it runs into the block after it.
     runner: (state, node) => {
-      state.next(node.content);
+      state.openNode("paragraph").next(node.content).closeNode();
     },
   },
 }));

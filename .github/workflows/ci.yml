@@ -85,7 +85,7 @@ jobs:
           workspaces: ./src-tauri -> target
 
       # Named packages, NOT --workspace: that would pull in the Tauri app crate
-      # and with it WebKitGTK on Linux / WebView2 on Windows. These ten are
+      # and with it WebKitGTK on Linux / WebView2 on Windows. These eleven are
       # split out (CLAUDE.md §4) precisely so their gates run without a webview.
       #
       # keystore's tests all run against its in-memory double. The real

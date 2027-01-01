@@ -31,6 +31,111 @@ GitHub Release notes plus the commits that shipped in it.
   The count above the results says what was *found*, not what fits on screen — if a
   search matches more than is shown, it says so rather than quietly stopping.
 
+### Changed
+- **Copy now gives you plain Markdown.** Copying used to put formatted HTML on the
+  clipboard beside the Markdown, and most apps pasted the HTML. Ctrl+C and Ctrl+X now
+  copy Markdown only. To paste formatted text into Word, email or chat, use the new
+  **Edit → Copy as Rich Text** (Ctrl+Shift+C).
+
+### Fixed
+- **Linux: an open folder no longer keeps Toril busy.** Reading a file counted as a change
+  to the folder, so each refresh of the files pane set off the next one.
+- **Copied text no longer gains backslashes.** `[[Wiki Link]]` copied as
+  `\[\[Wiki Link]]` and `snake_case` as `snake\_case`. Copying now uses the same
+  conversion as saving, which was fixed in v1.1.2.
+- **Copying part of a line keeps its formatting.** Copying one bold word gave `bold`;
+  it now gives `**bold**`. Copying a whole heading keeps its `#` marks.
+- **Collapsible sections and definition lists keep their line breaks as Markdown.** When an
+  `.html` document was copied or exported, a summary or term ran into the text after it.
+- **Copying items from a nested list no longer doubles the marker.** Two inner items copied
+  as `- - b`.
+- **Table cells can be copied and pasted.** Pasting cells onto other cells did nothing. They
+  now land in place, and one copied cell gives just its text.
+
+### Security
+- **Updated three libraries with published security advisories. Installed copies of
+  Toril were not exposed to any of them.**
+  - DOMPurify, which cleans untrusted HTML, moves to 3.5.2. The flaws affect a template
+    mode that Toril does not use.
+  - `cookie`, pulled in by Tauri, moves to 0.18.3. The flaw is in encrypted cookies,
+    a part of the library that is not compiled into Toril.
+  - Vite, the development build tool, moves to 6.4.6. The flaw is in its development
+    server, which is not part of the app.
+
+## [v1.1.3] — 2026-11-26
+
+A security maintenance release. Nothing changes in how Toril edits or saves notes.
+
+### Security
+- **Updated the self-update component to clear three advisories in a library it uses.**
+  Toril's updater depended on an old version of the `zip` library with three published
+  vulnerabilities (one rated critical) in how it reads zip archives. The updater now uses
+  a fixed version. Toril's own updates are not zip files and are signature-checked before
+  anything is unpacked, so the risk to installed copies was low. The fix ships anyway
+  because this code runs on the update path.
+
+### Changed
+- Tauri, the framework Toril is built on, moves from 2.11 to 2.12. The updater plugin
+  needed it.
+
+## [v1.1.2] — 2026-11-09
+
+Saving a note in an Obsidian vault no longer breaks its links, embeds and callouts, and
+notes containing ©, ® or ™ open again.
+
+### Fixed
+- **Saving a note no longer breaks Obsidian links, embeds and callouts.** When you edited a
+  note in an Obsidian vault, saving it rewrote `[[Pneumothorax]]` as `\[\[Pneumothorax]]`,
+  `![[scan.png]]` as `!\[\[scan.png]]`, and `> [!tip]` as `> \[!tip]`. Obsidian shows those
+  as plain text, so every link, embedded image and callout in that note stopped working.
+  Notes you only opened were never affected; notes you edited were. They now save
+  exactly as written.
+
+  If a note was saved by an earlier version, its links are still escaped on disk. Removing
+  the backslashes is safe: open the note in Toril, make any edit, and save. Toril writes
+  the links back without them. Version history also holds the copy from before Toril
+  first saved it.
+
+- **Toril no longer adds backslashes to ordinary text.** `figure [1]`, `~3 cm`, `5 * 3`,
+  `snake_case` and bare web addresses are left as you typed them. A backslash is now
+  written only where the text would otherwise change meaning, such as a line that would
+  turn into a heading or list. Every save checks this by re-reading what it is about to
+  write and comparing it with your note, so no backslash is removed where it is needed.
+
+- **Notes containing ©, ® or ™ open again, and those symbols are kept when you save.**
+  Any note with one of them failed to open with *"RangeError: Invalid array passed to
+  renderSpec"*. The emoji support treated the three symbols as emoji it could not draw, and
+  a save would also have deleted them: `Omnipaque® and Visipaque™, © 2026` would have been
+  written as `Omnipaque and Visipaque,  2026`. They are now ordinary text. The emoji
+  versions (©️ ®️ ™️, as an emoji keyboard or `:tm:` types them) are unchanged.
+
+- **A note that fails to open no longer leaves a broken tab behind.** After a failed open,
+  the new tab stayed selected while the editor still showed the previous note, and
+  pressing Save could write the wrong text into the file that had failed to open. Toril
+  now stays on the note you were in and reports the error, including when you open a note
+  from the sidebar, which previously failed without any message.
+
+## [v1.1.1] — 2026-10-15
+
+### Fixed
+- **macOS: "Toril is damaged and can't be opened."** The macOS app was never signed as a
+  whole. Only its executable carried a signature, and macOS treats a downloaded app in
+  that state as tampered with, offering no way to open it. The app is now signed, so the
+  first launch shows the usual *"Apple could not verify Toril"* prompt instead. Open it
+  from **System Settings → Privacy & Security → Open Anyway**, once. Nothing was wrong
+  with the downloads themselves, and Windows and Linux are unaffected.
+
+  If you installed `v1.1.0` on a Mac, install this version by hand; it could not have
+  been opened to update itself.
+
+## [v1.1.0] — 2026-10-15
+
+Toril can now organize your notes, not only edit them, and it can update itself.
+**This is the first release with an update path.** A copy of `v1.0.0` has no updater,
+so it will not offer this version; install `v1.1.0` by hand once. Every release after
+this one is offered from inside the app.
+
+### Added
 - **Manage your notes from the files pane.** New note, new folder, rename and delete,
   from a right-click on any file or folder — or the `＋` button beside the folder name.
   Until now Toril could open and save notes but not *organize* them: renaming a note
@@ -87,10 +192,86 @@ GitHub Release notes plus the commits that shipped in it.
   nothing to restore — the two used to be the same two-line stub. With no folder open,
   the files pane now offers to open one instead of only saying that none is.
 
+### Fixed
+- **Closing a tab with unsaved changes discarded it without asking**, and History →
+  Restore went ahead even when you answered No. The dialog plugin makes the browser's
+  `confirm()` asynchronous, so the guard read a pending answer as "yes". Both now wait.
+- **Undo and Redo did nothing** — from the keyboard or the Edit menu. They work now, and
+  switching tabs can never be "undone" into the previous tab's text.
+- **A code block or table at the end of a note trapped the cursor**: clicking below it
+  or pressing ↓ went nowhere. Both now start a new line after it. Clicking anywhere on
+  the page of a short or blank note now places the cursor too.
+- **A note opened halfway down the page** when the previous tab had been scrolled. New
+  tabs open at the top, and each tab remembers its own scroll position.
+- **Saving straight after typing left the tab marked unsaved**, which brought back the
+  close prompt and an extra autosave. Text that matches what is on disk is never
+  "unsaved" — including after undoing back to it.
+- **A new note from the files pane didn't take the keyboard**, so the first words typed
+  were lost.
+- **HTML files could not be opened from File → Open** — the picker only offered
+  Markdown. It now lists both.
+- **Save As could write HTML into a `.md` file.** It always offered `untitled.md` with a
+  Markdown filter, then wrote the tab's HTML. Save As now suggests the current name and
+  format, and writes whichever format the chosen extension means — so it is also how you
+  convert a note between Markdown and HTML.
+- **Typing in the properties strip could vanish.** A value typed after Tab, a renamed
+  property, a click on "+ Add property" right after editing — the strip redrew under the
+  move and the input was lost. A new property now also starts with its name selected.
+- **A merged external change moved the cursor** to the end of the note, mid-typing. It
+  stays where it was.
+- **Conflict copies were stamped in UTC**, so a copy made at 5:53 PM was named `21-53`.
+  They now use your clock.
+- **Exported RTF lost footnote numbers** at both the reference and the note.
+- **After a restart, the session reopened on a recovered Untitled buffer** instead of the
+  note you had been in.
+- The tab strip clipped the active tab once it overflowed. Tabs now shrink first, the
+  wheel scrolls the strip, and the active tab is always in view. Long tab and file names
+  show in full on hover. The History panel follows a Save As, and the status line no
+  longer says "merged" while the conflict banner says otherwise.
+- **Launching in a small or minimized window shrank the side panes for good.** The saved
+  widths were squeezed to fit the window at startup and then saved back. Your chosen
+  widths now survive; only what is drawn adapts to the window.
+- **A rejected file name lost its error message** (and the name field) — the message
+  appeared and the field closed in the same instant. It now stays, and says which
+  character is the problem.
+- **The View menu's toggles had no checkmarks**, so you could not see whether Autosave
+  was on. Files Pane, Outline, Version History, Autosave and update checks now show
+  their state, and Zoom In shows its shortcut.
+- **Holding a shortcut (e.g. Ctrl+= to zoom) repeated at a fraction of the rate.**
+- **The window could open taller than the screen**, with the status bar behind the
+  taskbar. It is now kept inside the screen it opens on.
+- Hovering a link shows where it goes and that Ctrl+click opens it. Tables and code
+  blocks keep the same spacing below them as a paragraph.
+- **Pasting Markdown text now formats it.** Paste `## Heading` or `**bold**` from
+  anywhere and you get a heading and bold text, not the symbols. Copying out of Toril
+  puts Markdown on the clipboard.
+- **The list and quote buttons work inside lists.** Bullet ⇄ Numbered converts the
+  list, clicking the active one turns the item back into a paragraph, Bullet turns a
+  task into a plain item, and Quote toggles off.
+- **Link and Image open a small form under the button** instead of a browser prompt
+  titled "localhost says". Link on an existing link removes it.
+- An Untitled tab emptied back to nothing is no longer "unsaved".
+
+### Security
+- **DOMPurify 3.4.13 → 3.4.16**, the sanitizer behind every piece of HTML Toril renders
+  (CLAUDE.md §3.3). It brings upstream fixes for bypasses when risky tags are
+  allow-listed, and hardening against clobbering in XML content.
+- **smol-toml 1.8.0 → 1.9.0**, the TOML front-matter parser. Its fix for a
+  denial-of-service path (GHSA-r4xh-jqrq-34v2) is included; a hostile `+++` block could
+  otherwise stall the properties strip.
+- **prosemirror-view 1.41.8 → 1.42.4**, the editor's view layer: fixes an XSS in paste
+  handling (GHSA-c8x8-7fp4-3x9w). Pinned with `prosemirror-model` 1.25.11 so the editor
+  runs on a single document model — the newer 1.25.12 rejects Milkdown's list
+  attributes and would break every list on save.
+- Transitive copies raised past their advisories: Milkdown's own DOMPurify (it had been
+  held at 3.4.12), and the development-only undici, postcss and Vue SSR packages.
+
+### Changed
+- Test runner moved to vitest 5 (development only, no effect on the app).
+
 ### Notes
 - Updates are cryptographically signed, and an installed Toril refuses one that does not
-  verify. Setting that up is a one-time step for whoever cuts releases — see
-  `docs/RELEASE-SIGNING.md`.
+  verify. See `docs/RELEASE-SIGNING.md`.
 - Windows installers are still unsigned, so SmartScreen still warns on first run. The
   wiring for Azure Trusted Signing is in place but inert until an account exists.
 

@@ -1,69 +1,92 @@
 name: Release
 
-# Build the Tauri app on each platform and publish the binaries to a GitHub
-# Release whenever a version tag (e.g. v0.1.0-alpha) is pushed.
+# Build, sign and publish Toril when a version tag (e.g. v1.2.0) is pushed.
+#
+# The jobs are split so the updater signing key never shares a machine with npm or
+# Cargo dependency code, which could steal it. That key cannot be replaced for
+# copies already installed. See docs/RELEASE-SIGNING.md.
+#
+#   preflight  tag and versions agree
+#   build      runs dependency code; no secrets
+#   sign       holds the updater key; runs no dependency code
+#   publish    can write releases; never sees the key
+#
+# Pull requests that touch this file, and manual runs, are rehearsals: a test key
+# signs and nothing is published.
 on:
   push:
     tags:
       - "v*"
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - ".github/release-body.md"
+      - "scripts/release/**"
+  workflow_dispatch:
 
+# Nothing by default; each job below asks for exactly what it needs.
+permissions: {}
+
+# Nothing these jobs run may change underneath us:
+#   - Actions are pinned to full commit SHAs. A tag like `@v4` can be moved to
+#     different code; a commit cannot. How to update: docs/RELEASE-SIGNING.md.
+#   - pnpm and Node are exact versions: a pinned action still downloads whatever
+#     version it is asked for, and `11` or `lts/*` can change at any time.
+#   - No build caches. A cache is written by other runs, so restoring one here
+#     would let them influence a signed build.
 jobs:
-  release:
+  preflight:
     permissions:
-      contents: write
+      contents: read
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Check the tag, versions and updater public key
+        id: check
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          tag="v$version"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then tag="$GITHUB_REF_NAME"; fi
+          node scripts/release/cli.mjs preflight "$tag"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: preflight
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest # Apple Silicon
-            args: "--target aarch64-apple-darwin"
-          - platform: macos-latest # Intel
-            args: "--target x86_64-apple-darwin"
-          - platform: ubuntu-22.04
-            args: ""
-          - platform: windows-latest
-            args: ""
+          - name: macos-aarch64
+            platform: macos-latest
+            target: aarch64-apple-darwin
+            mac_arch: aarch64
+          - name: macos-x64
+            platform: macos-latest
+            target: x86_64-apple-darwin
+            mac_arch: x64
+          - name: linux
+            platform: ubuntu-22.04
+          - name: windows
+            platform: windows-latest
 
     runs-on: ${{ matrix.platform }}
 
-    # Job level, not step level, so a step's `if:` can read it. A step cannot
-    # reliably test an env var it declares itself.
+    # Whether Windows signing is configured (it is not yet), never the credentials
+    # themselves. Job level because a step's `if:` cannot read `secrets` directly.
     env:
-      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      SIGN_WINDOWS: ${{ github.event_name == 'push' && matrix.platform == 'windows-latest' && secrets.AZURE_CLIENT_ID != '' }}
 
     steps:
-      - uses: actions/checkout@v4
-
-      # Fail in five seconds with an explanation rather than twenty minutes into
-      # a Rust build. `createUpdaterArtifacts` is on in tauri.conf.json, and the
-      # bundler refuses to produce an unsigned update — so a missing key is a
-      # configuration error, not a build error, and should read like one.
-      #
-      # This is deliberately a hard stop rather than a "skip the updater and
-      # carry on": silently cutting another release with no update path is
-      # exactly how v1.0.0 stranded every copy of itself.
-      - name: Check the updater signing key is configured
-        shell: bash
-        env:
-          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |
-          if [ -z "$KEY" ]; then
-            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set. Update artifacts cannot be signed."
-            echo "::error::Generate a keypair with 'pnpm tauri signer generate', add the private key"
-            echo "::error::as this repository secret, and paste the public key into"
-            echo "::error::src-tauri/tauri.conf.json under plugins.updater.pubkey."
-            echo "::error::See docs/RELEASE-SIGNING.md."
-            exit 1
-          fi
-          if ! grep -q '"pubkey": *"[^"]' src-tauri/tauri.conf.json; then
-            echo "::error::plugins.updater.pubkey is empty in src-tauri/tauri.conf.json."
-            echo "::error::Installed builds verify updates against it, so shipping it empty"
-            echo "::error::produces a release that can never update itself."
-            echo "::error::See docs/RELEASE-SIGNING.md."
-            exit 1
-          fi
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Install Linux webview dependencies
         if: matrix.platform == 'ubuntu-22.04'
@@ -75,22 +98,24 @@ jobs:
             librsvg2-dev \
             patchelf
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
-          version: 11
+          version: 11.29.1
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: lts/*
-          cache: pnpm
+          node-version: 26.15.1
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      # Every GitHub-hosted runner ships rustup, so no third-party action needed.
+      - name: Install Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
 
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: ./src-tauri -> target
+      - name: Add macOS build targets
+        if: matrix.platform == 'macos-latest'
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
@@ -102,46 +127,163 @@ jobs:
       # missing tool. Without this, every contributor would need an Azure
       # subscription to build the app at all.
       - name: Set up Windows code signing
-        if: matrix.platform == 'windows-latest' && env.AZURE_CLIENT_ID != ''
+        if: env.SIGN_WINDOWS == 'true'
         shell: bash
         run: |
-          cargo install trusted-signing-cli --locked
+          cargo install trusted-signing-cli --version 0.11.0 --locked
           echo "SIGNING_CONFIG=--config src-tauri/tauri.signing.conf.json" >> "$GITHUB_ENV"
 
-      - uses: tauri-apps/tauri-action@v0
+      # The bundler insists on an updater key, and skipping signing altogether would
+      # also drop the macOS ad-hoc signature (CLAUDE.md §9). So build with a key
+      # made here and thrown away; the real signatures come from the `sign` job.
+      # Tauri warns that the key does not match `pubkey`. That is expected.
+      - name: Build
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Signs the update artifacts (minisign). Not the same thing as
-          # Authenticode above: this proves an update came from us, that one
-          # stops SmartScreen warning about the installer.
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          # The AZURE_* trio that trusted-signing-cli reads comes from the job's
-          # env above, so it is already in scope here.
+          TARGET: ${{ matrix.target }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: throwaway
+          # Read by trusted-signing-cli, which the bundler runs inside this step.
+          # Empty everywhere until Windows signing is set up.
+          AZURE_CLIENT_ID: ${{ env.SIGN_WINDOWS == 'true' && secrets.AZURE_CLIENT_ID || '' }}
+          AZURE_CLIENT_SECRET: ${{ env.SIGN_WINDOWS == 'true' && secrets.AZURE_CLIENT_SECRET || '' }}
+          AZURE_TENANT_ID: ${{ env.SIGN_WINDOWS == 'true' && secrets.AZURE_TENANT_ID || '' }}
+        run: |
+          pnpm tauri signer generate --ci -p throwaway -w "$RUNNER_TEMP/throwaway.key" > /dev/null
+          TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/throwaway.key")"
+          export TAURI_SIGNING_PRIVATE_KEY
+          # SIGNING_CONFIG is two words, or empty: leave it unquoted.
+          pnpm tauri build ${TARGET:+--target "$TARGET"} $SIGNING_CONFIG
+
+      # An unsealed bundle is reported as "damaged" with no way to open it.
+      - name: Check the macOS bundle is sealed
+        if: matrix.platform == 'macos-latest'
+        run: |
+          mkdir "$RUNNER_TEMP/app"
+          tar -xzf "src-tauri/target/${{ matrix.target }}/release/bundle/macos/Toril.app.tar.gz" -C "$RUNNER_TEMP/app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/app/Toril.app"
+
+      - name: Collect release files
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          MAC_ARCH: ${{ matrix.mac_arch }}
+        run: node scripts/release/cli.mjs collect "src-tauri/target/${TARGET:+$TARGET/}release/bundle" release "${MAC_ARCH:--}"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "Toril ${{ github.ref_name }}"
-          releaseBody: |
-            Toril — a WYSIWYG markdown editor on Tauri + Rust. Your notes stay plain
-            `.md` and `.html` files in ordinary folders.
+          name: unsigned-${{ matrix.name }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
 
-            **What changed in this release: see [CHANGELOG.md](https://github.com/kovirlabs/toril/blob/main/CHANGELOG.md)**,
-            which is the source of truth for these notes (CLAUDE.md §9/§10).
+  # Never add a step here that runs project or dependency code.
+  sign:
+    needs: [preflight, build]
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    # The environment limits the key to version tags and asks for approval.
+    environment: ${{ github.event_name == 'push' && 'release' || '' }}
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-            Download the installer for your platform from the assets below. Back up
-            anything important, as with any editor.
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          version: 11.29.1
 
-            Windows: SmartScreen will warn on first run (the build is unsigned) — that is expected.
-          releaseDraft: false
-          # Derived from the tag rather than hardcoded: a semver pre-release always
-          # carries a hyphen (`v1.1.0-beta.1`), a final release never does. This was
-          # pinned to `true` through the alpha/beta series, which would have published
-          # v1.0.0 itself as a prerelease labelled "early alpha".
-          prerelease: ${{ contains(github.ref_name, '-') }}
-          # Publishes `latest.json` beside the installers — the static manifest
-          # the in-app updater fetches. Without it the plugin has nothing to read
-          # and every check reports "up to date" forever.
-          includeUpdaterJson: true
-          # `SIGNING_CONFIG` is set only on Windows and only when the Azure
-          # secrets exist; it expands to nothing otherwise.
-          args: ${{ matrix.args }} ${{ env.SIGNING_CONFIG }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 26.15.1
+
+      # Only the Tauri CLI is needed. `--ignore-scripts` downloads packages, checked
+      # against the lockfile, without running any of their code.
+      - name: Download the Tauri CLI
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: unsigned-*
+          path: release
+          merge-multiple: true
+
+      - name: Check every file arrived unchanged
+        run: |
+          node scripts/release/cli.mjs check-assets release "$VERSION"
+          node scripts/release/cli.mjs signed-assets "$VERSION" > "$RUNNER_TEMP/to-sign.txt"
+
+      - name: Create a test key (rehearsal only)
+        if: github.event_name != 'push'
+        run: node_modules/.bin/tauri signer generate --ci -p rehearsal -w "$RUNNER_TEMP/test.key" > /dev/null
+
+      - name: Sign the update files
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then
+            TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/test.key")"
+            TAURI_SIGNING_PRIVATE_KEY_PASSWORD=rehearsal
+          elif [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY is not set. Update files cannot be signed. See docs/RELEASE-SIGNING.md."
+            exit 1
+          fi
+          while read -r file; do
+            node_modules/.bin/tauri signer sign --app-version "$VERSION" "release/$file" > /dev/null
+          done < "$RUNNER_TEMP/to-sign.txt"
+
+      # Tauri only warns when the key does not match `pubkey`, and such a release
+      # could never be installed as an update. This stops it.
+      - name: Verify signatures and write latest.json
+        run: |
+          pubkey="$(node -p 'require("./src-tauri/tauri.conf.json").plugins.updater.pubkey')"
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then pubkey="$(cat "$RUNNER_TEMP/test.key.pub")"; fi
+          node scripts/release/cli.mjs manifest release "$VERSION" .github/release-body.md "$pubkey"
+          cp .github/release-body.md release/RELEASE_NOTES.md
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: signed
+          path: release/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'push'
+    needs: sign
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: signed
+          path: release
+
+      # One upload at the end, so `latest.json` is never missing from a public
+      # release. `gh` keeps it a draft until every file has uploaded.
+      - name: Publish the release
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = "false" ]; then
+            echo "::error::$TAG is already published. Its files are never replaced; release a new version."
+            exit 1
+          fi
+          # A tag can be moved while its release waits for approval.
+          if [ "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" != "$GITHUB_SHA" ]; then
+            echo "::error::$TAG no longer points at the commit that was built. Approve the newer run instead."
+            exit 1
+          fi
+          mapfile -t files < <(cut -c67- SHA256SUMS)
+          prerelease=()
+          case "$TAG" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$TAG" --verify-tag --title "Toril $TAG" \
+            --notes-file RELEASE_NOTES.md "${prerelease[@]}" "${files[@]}"

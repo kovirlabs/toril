@@ -42,8 +42,8 @@ the feature-by-feature record.
   included, it links and its tests run) and `cargo clippy --workspace --all-targets` are available
   and **should be run**, not skipped. Don't assume the Rust side can't be compiled here; check before
   concluding that. (On a box genuinely missing the webview deps, the fallback in §Commands applies.)
-- Tab switching does **not** preserve per-tab undo history (single shared editor, content swapped).
-  Acceptable for now.
+- Tab switching does **not** preserve per-tab undo history (single shared editor, content swapped):
+  every load resets it via `resetHistory`, so undo is per-visit. Acceptable for now.
 - **An unused link reference definition is deleted on save.** `[ex]: https://example.com` with no
   `[…][ex]` referencing it does not survive a round-trip: nothing in the ProseMirror doc records an
   unreferenced definition, so remark cannot re-emit it. Pre-existing remark/Milkdown behavior, not
@@ -54,12 +54,31 @@ the feature-by-feature record.
 **Known trade-off:** Toril's canonical form (`src/editor/canonical.ts`) is `-` bullets and `---`
 thematic breaks, matching Obsidian — so most notes survive open→save untouched. Some constructs
 still reformat (setext headings, indented code blocks, `~~~` fences, two-space hard breaks, link
-reference definitions, `*`/`+`-authored bullets, `1)` ordered markers, over-indented nesting, bare
-URLs, and **CRLF line endings → LF**, which rewrites every line of a Windows-authored note); the
+reference definitions, `*`/`+`-authored bullets, `1)` ordered markers, over-indented nesting,
+`<angle-bracket>` autolinks → bare URLs, superfluous backslash escapes dropped, and **CRLF line
+endings → LF**, which rewrites every line of a Windows-authored note); the
 `normalized` class in `tests/roundtrip.test.ts` is the authoritative list — each entry pinned to its
 exact output. The reformatting is idempotent and never drops *rendered* content; the one known
 exception is that an **unused link reference definition is deleted outright** (see the deferred list
 above). Relevant to Obsidian-vault diffs (§1).
+
+**Escapes are minimal and proven — `fix/obsidian-syntax-escaping`.** remark-stringify escapes
+defensively (every `[`, `*`, `_`, `~`), which was a §3 bug, not a style issue: saving an edited
+note rewrote `[[Note]]` as `\[\[Note]]`, `![[x.png]]` as `!\[\[x.png]]` and `> [!tip]` as
+`> \[!tip]` — literal text in Obsidian, so every wikilink, image embed and callout in that note
+broke. It also rewrote ordinary prose (`figure [1]`, `~3 cm`, `snake_case`). `docToMarkdown`
+(`serializer.ts`) now passes the escaped output through `src/editor/escapes.ts`, which removes
+each escape **only if re-parsing proves the document unchanged** — never by re-implementing
+CommonMark's escaping rules. Per-block bisection (memoized, so between keystrokes only the edited
+block re-parses), then one whole-document parse as the proof; if that fails (a block whose meaning
+depends on another, e.g. a reference definition), a bounded whole-document search. Cost: roughly
+one extra full parse per serialization (~12 ms at 800 words, ~180 ms at 12k words in jsdom), paid
+on the debounced change listener. Rules for whoever touches it: the property gate compares against
+the **fully escaped** output, not the live doc, because two upstream quirks are lossy or unstable
+with or without this module — remark moves a space out of a strikethrough boundary
+(`~~a ~~b` shapes), and **a bare URL ending in `\` gains a backslash on every save** (pre-existing on
+`main`, not yet fixed). Table column padding is computed before minimization, so a cell holding
+`[[x\|y]]` may pad a character or two wide (pinned as `wikilinkAliasInTable`).
 
 **HTML as a first-class editable format — shipped in v0.1.1-alpha.1.** Open/edit/save `.html`
 WYSIWYG alongside `.md`, motivated by AI assistants emitting rich HTML instead of Markdown. The editor
@@ -74,7 +93,7 @@ marks and `<div class="callout">`, `<details>`/`<summary>`, `<dl>`/`<dt>`/`<dd>`
 - **Figure/figcaption** — deferred (image is inline; the figure content model is awkward).
 - **Toolbar / menu affordances** for the new constructs — they currently only enter the doc via HTML
   parsing, not via buttons. A UX increment.
-- **"Save As .html" dialog filter** — Rust `save_file_as` is currently Markdown-oriented.
+- ~~**"Save As .html" dialog filter**~~ — *done* (UI sweep): Save As picks the path in the frontend (`pickSavePath`) and serializes for the **chosen** extension, so Save As is also the md⇄html conversion; `save_file_as` is gone.
 - **Interactive GUI verification** of the HTML flows (needs a human driving a window, §0) — open a real
   AI `.html` artifact, edit, save, reopen; confirm the supported subset survives and unsupported markup
   is cleanly normalized.
@@ -126,11 +145,12 @@ HTML/RTF always serialize via `docToMarkdown`).
 (ROADMAP Movement I.5).** `v1.0.0` shipped with no update path, so every installed copy
 was stranded on the version it was installed with; that is now closed. Details and the
 two-signatures distinction are in §5 (Self-update) and `docs/RELEASE-SIGNING.md`.
-**One manual step remains before it does anything:** generate the minisign keypair, paste
-the public half into `plugins.updater.pubkey`, and add the private half as a repository
-secret. Until then `plugins.updater.pubkey` is empty, so a check degrades to a reported
-error rather than a crash, and `release.yml` refuses to cut a tag with a one-line
-explanation instead of failing deep in a Rust build.
+**The minisign keypair exists (2026-10-15, for `v1.1.0`):** the public half is in
+`plugins.updater.pubkey`, the private half and its password are the secrets
+`TAURI_SIGNING_PRIVATE_KEY` / `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, which belong in the
+`release` GitHub environment, not at repository level (`docs/RELEASE-SIGNING.md` §1). `v1.1.0` is the
+first release an installed copy can update *from*; `v1.0.0` has no updater and must be
+upgraded by hand once. `release.yml` still refuses a tag if either half goes missing.
 
 The **QoL half of the same branch** has also landed: editor zoom, open-links-in-browser,
 drag-and-drop open, a recent-files list in File → Open Recent, and a real first-run
@@ -154,6 +174,66 @@ notes system, and branch 7 (command palette) depends on it for file ranking. New
 `tantivy`-vs-hand-rolled argument are in §5 (Vault search). Still open from the branch:
 search-and-replace across files (a write path — it needs snapshots and a preview first),
 filters by folder or extension, and on-device verification.
+
+**On-device UI sweep — 2026-10-14 (`fix/ui-sweep-2026-10`).** The dev build was driven by hand
+(`pnpm tauri dev` on Windows/WebView2) across every screen. Six defects were fixed and verified
+in the window; see `CHANGELOG.md` → Unreleased → Fixed. Lessons that bind future work:
+- **Never call `window.confirm` / `window.alert`.** `tauri-plugin-dialog` replaces them with
+  *async* functions, so `if (!confirm(…))` tests a Promise — always truthy — and the guard
+  passes without waiting. Use `confirmDiscard` (`ipc.ts`, awaited). `window.prompt` is *not*
+  overridden, which is why the link/image buttons still work.
+- **Undo exists now (`@milkdown/kit/plugin/history`), and every load resets it.**
+  `loadIntoEditor` calls `resetHistory` (`milkdown.ts`) after the swap: a tab switch is a
+  whole-document replace, and an undoable one would restore the previous tab's text.
+  `caret: "start"` for a tab activation, `"keep"` for a reload of the same file.
+- **Dirty means "differs from disk".** `onEditorChange` clears dirty when the serialized
+  text equals `tab.base` — the 200 ms listener debounce otherwise re-dirties a tab saved
+  straight after a keystroke.
+- **The shared scroller (`#editor`) keeps per-tab `scrollTop`** (`TabState.scrollTop`).
+- `reachTheEndPlugin` (`milkdown.ts`) owns clicks outside the ProseMirror element and ↓ from
+  the last textblock; it appends a paragraph when the doc ends in a non-writable block.
+
+**Second and third passes (2026-10-15)** fixed everything the first left open (paste parses
+markdown, list/quote buttons convert and toggle, an in-app Link/Image form replaced
+`window.prompt`) plus another round — see CHANGELOG → Unreleased → Fixed. More lessons:
+- **Chromium fires `blur` on a focused input *while removing it*** (it is still connected).
+  Any "blur cancels / commits" handler must ignore blurs caused by its own re-render
+  (`sidebar.ts` `rendering` flag). jsdom fires nothing, so gates need to simulate it.
+- **Commit-on-`change` + synchronous re-render destroys the next control** — `change`
+  fires on the Tab/click that moves focus. `properties.ts` defers drawing until the
+  interaction settles and makes handlers read the *current* rows, never captured ones.
+- **Never mutate DOM inside the editable** (e.g. a `title` on a link) — ProseMirror reads
+  it back as a document change. Hover UI lives in `<body>` (`installLinkTip`).
+- **Persisted pane widths are never viewport-clamped on restore** (a minimized launch
+  reports width 0). Only `effectiveLayout` adapts, at render.
+- Save As serializes for the **chosen** extension (it is also md⇄html conversion); the
+  Rust `save_file_as` command is gone — the path is picked in `pickSavePath`.
+- The dev harness (`pnpm dev` → `/dev-harness.html`) in the built-in browser is the way
+  to measure layout and inspect the DOM; when the browser pane is hidden its CSS
+  transitions freeze — `document.getAnimations().forEach(a => a.finish())` before measuring.
+- A toolbar button under a resting pointer *looks* active (hover and active were a shade
+  apart). Active now carries an accent bar; check pointer position before calling a
+  highlight stale.
+
+**Still open — start here to continue:**
+1. Heading dropdown silently refuses inside a list item (schema: list items start with a
+   paragraph). Acceptable, but it gives no feedback.
+2. `.html` files never appear in the sidebar — `vaultscan` lists `.md`/`.markdown` only
+   (its doc comment also says empty folders are hidden, but they show — the comment is
+   stale). HTML is advertised as first-class; showing it is a product decision.
+3. `app.security.csp` is `null` in `tauri.conf.json`. Sanitization (§3.3) is the real
+   guard, but a CSP is cheap defence in depth — worth a deliberate decision.
+4. Pasting multi-block markdown in the *middle* of a non-empty paragraph merges the first
+   pasted block into it (ProseMirror's open-slice behaviour, same as HTML paste).
+5. Not Toril: on the dev machine Ctrl+Shift+S is grabbed by a global overlay hotkey
+   (likely AMD Software) before the app sees it; File → Save As works.
+
+Driving tips: the native `<select>` popups belong to `msedgewebview2.exe`, so computer-use
+needs that granted too (request it *while* a dropdown is open — it only resolves then), or
+they screenshot as black boxes. File dialogs accept typing only in the File name box. A
+Rust edit restarts the app (and a `.ts` edit reloads the page), so re-maximize and expect
+"N documents recovered". Test vault: `~/toril-test-vault`, also under
+`OneDrive\Documents\toril-test-vault`, which the folder dialog opens to.
 
 **Next:** finish Phase 4 — remaining is Azure Trusted Signing once an account exists, and
 on-device verification. A backlog of further QoL features is in §13. The
@@ -287,12 +367,16 @@ toril/
 ├── app.html                   # the app's HTML entry (Tauri window loads this)
 ├── dev-harness.html           # app.html + a fake Tauri IPC bridge, for headless UI work
 │                              #   (see §8; not part of the build — vite's input is app.html)
+├── scripts/release/           # release helpers: asset list, signature checks, latest.json
+│                              #   (node: built-ins only — runs beside the updater key, §9)
 ├── index.html                 # RESERVED for the GitHub Pages landing page — NOT part of the app build
 ├── src/                       # FRONTEND (TypeScript, strict)
 │   ├── main.ts                # bootstrap / app controller
 │   ├── editor/
 │   │   ├── milkdown.ts        # WYSIWYG setup + plugins (incl. clipboard-image paste, §6)
 │   │   ├── serializer.ts      # the ONE markdown <-> doc converter (§3.2)
+│   │   ├── escapes.ts         # proof-checked escape minimization, used only by serializer.ts
+│   │   ├── emoji.ts           # the ONE emoji stack: upstream + ©/®/™ kept as text (§6)
 │   │   ├── html-serializer.ts # the ONE HTML <-> doc converter (§3.2/§3.3)
 │   │   └── html-constructs.ts # richer HTML-only schema: callout/details/dl/mark/sub/sup (§6)
 │   ├── ui/
@@ -363,7 +447,6 @@ frontend never touches the filesystem directly; it asks via `invoke()`.
 |---|---|---|---|
 | `open_file` | `path` | `{ path, content }` | UTF-8 read |
 | `save_file` | `path, content` | `()` | **atomic** (temp + fsync + rename) — §3.1; also records version-history snapshots of the pre-existing *and* new content (best-effort, additive) |
-| `save_file_as` | `content` | `path` | native dialog |
 | `open_folder` | `path` | `FileNode[]` | recursive `.md` tree |
 | `watch_folder` | `path` | event stream | external-change events (`notify` crate) |
 | `markdown_to_html` | `content` | `html` | comrak (`mdhtml`) → **untrusted** HTML; caller sanitizes (§3.3, §7) |
@@ -495,7 +578,7 @@ frontend never touches the filesystem directly; it asks via `invoke()`.
 > per-note dir under `<app-config>/history/<hash(path)>/` — a `manifest.json` + gzip,
 > sha256-addressed blobs. It lives **outside the vault** (like recovery/session, §1) so it
 > never pollutes plain files or rides folder-sync. Capture is a **best-effort, additive**
-> side-effect of `save_file`/`save_file_as` (a failure never blocks a save, §3), taken on **both
+> side-effect of `save_file` — Save As included, it picks a path then calls `save_file` — (a failure never blocks a save, §3), taken on **both
 > sides** of the write — `snapshot_existing` records the bytes already on disk before they are
 > overwritten, so the first Toril save of an externally-authored note (the moment canonical-form
 > normalization lands) is itself undoable; content-dedup; **time-decay thinning** (keep-all <24h → hourly <7d → daily <30d → weekly,
@@ -521,8 +604,8 @@ frontend never touches the filesystem directly; it asks via `invoke()`.
 >
 > **Two unrelated signatures, both documented in `docs/RELEASE-SIGNING.md`.** Minisign
 > signs the *update artifacts* and is **required**: `createUpdaterArtifacts` is on, the
-> bundler refuses to emit an unsigned update, and `release.yml` fails fast with an
-> explanation rather than deep in a Rust build. Losing that private key strands every
+> bundler refuses to emit an unsigned update, and `release.yml` signs in a separate job
+> that runs **no dependency code**, so a malicious package cannot steal the key. Losing that private key strands every
 > installed copy permanently — there is no rotation, because installed builds verify
 > against the public key they shipped with. Authenticode (Azure Trusted Signing) is
 > what stops SmartScreen warning, is **optional**, and needs an account that takes days
@@ -600,12 +683,13 @@ frontend never touches the filesystem directly; it asks via `invoke()`.
 | WYSIWYG core | `@milkdown/core` + `@milkdown/preset-commonmark` |
 | GFM (tables, task lists, strikethrough) | `@milkdown/preset-gfm` |
 | Math (KaTeX) | **Deferred** — `@milkdown/plugin-math` is deprecated; omitted until a maintained option exists (§0/§8) |
-| Emoji shortcodes | `@milkdown/plugin-emoji` |
+| Emoji shortcodes | `@milkdown/plugin-emoji`, assembled **only** in `src/editor/emoji.ts` (app and every gate import `emoji` from there). That module adds one remark step: an emoji node twemoji did not draw as an `<img>` (bare ©, ®, ™ — `emoji-regex` matches them, twemoji leaves them as text) goes back to plain text. Upstream made them nodes that crash the view on load (prosemirror-model ≥ 1.25.5 rejects the Text node `toDOM` returns) **and** serialize to nothing. **Do not upgrade to 7.23.0 thinking it fixes this**: it fixes the crash, not the deletion on save |
 | Inline / slash shortcuts | `@milkdown/plugin-slash` + keymap config |
 | Formatting toolbar | `toolbar.ts` → Milkdown commands via `callCommand` (the few command-less items use a plain ProseMirror transaction); **never inserts raw markdown text** (§3.2). Buttons reflect active state via `activeState()`. The pure command layer is exported separately from the DOM so the gate tests it headlessly. *Underline omitted by design* (no markdown form). *Front-matter button deferred* (not lossless yet). |
 | Front matter | **Not a Milkdown plugin, by design** — `src/editor/frontmatter.ts` splits the block off at the load/serialize boundary so it never enters the ProseMirror doc (§3). Edited in `src/ui/properties.ts`, a collapsible strip above the writing surface: typed rows for a block that provably re-serializes byte-exact, raw text for anything else |
 | Source / Typewriter / Focus modes | **Dropped as low-value** (§0/§8); Source mode would use CodeMirror 6, both backed by `serializer.ts` |
 | Themes | `theme.ts` writes `html[data-theme]`; colors are CSS variables in `styles.css`; persisted in settings |
+| Copy | `src/editor/copy.ts` — Ctrl+C/X put **markdown only** on the clipboard (no `text/html`), via `serializer.ts`'s `nodeToMarkdown`; Copy as Rich Text (Ctrl+Shift+C) adds the HTML. A paste of Toril's own last copy reuses the remembered slice, so moving text inside the app is exact. That replay hangs on the DOM `paste` event because the table plugin handles a paste first, and cells are retyped for the row they land in (`fitCells`): a cell of the wrong type is silently dropped |
 | Clipboard image paste | `$prose` `handlePaste` in `milkdown.ts` → `save_clipboard_image` writes to `assets/` (`imgasset`, content-hashed for dedup) → inserted as a canonical image node (not raw text, §3.2). Requires a saved doc. |
 
 ---
@@ -641,16 +725,27 @@ Phases 0–3 are complete and Phase 4 (polish) is in progress; the shipped detai
 
 **Gates (all green) — keep them green:**
 - **Atomic save:** `cargo test -p fsatomic` — interrupting a save leaves the original intact (§3.1).
+- **Release helpers:** `tests/release.test.ts` — the published v1.1.3 `latest.json` is reproduced
+  exactly, and a release that is incomplete, altered, or signed with the wrong key is refused (§9).
 - **Round-trip:** `tests/roundtrip.test.ts` — real Milkdown in jsdom, built through
-  `canonical.ts` so the gate tests the canon that ships. Three classes: `fixtures`
+  `canonical.ts` so the gate tests the canon that ships. Classes: `fixtures`
   (canonical input is stable), `preserved` (human/Obsidian-authored input is **not**
-  rewritten), `normalized` (what we do rewrite, pinned to exact output), and
+  rewritten), `obsidianPreserved` (wikilinks, embeds, callouts, `==highlight==`,
+  `%%comments%%`, block IDs, nested tags, Anki cloze — Obsidian syntax Toril does not
+  render yet but must never break), `escapesKept` (the escapes that *are* needed —
+  task markers, heading/list/quote markers, raw HTML — stay), `normalized` (what we
+  do rewrite, pinned to exact output), and
   `frontMatter` (**whole-file** trip — split, round-trip the body, rejoin — the class
   that pins the §3 front-matter fix, including blocks no serializer could reproduce).
   Add math fixtures if math ever lands (§3.2). Plus `tests/frontmatter.test.ts`, the
   splitter's own gate: `join(split(x)) === x` over fixtures *and* 2000 randomized
   documents, detection per format, and the Rust-parity cases mirrored in
-  `mdhtml`/`mdrtf`.
+  `mdhtml`/`mdrtf`. Plus `tests/escapes.test.ts` — the minimizer's own gate: the
+  bisection (joint verification, so `\*a\*` never loses both escapes), the
+  whole-document fallback, the parse budget, a throwing parser read as *inequality*,
+  and a 200-case randomized property over the real parser (the saved file loads
+  exactly as the fully escaped file would, and is stable wherever the old output was).
+  Verified with teeth: forcing the verifier to accept everything fails 8 tests.
 - **Front-matter properties:** `tests/frontmatter-values.test.ts` — Obsidian's own
   writes come back as typed rows (the feature is useless otherwise), and everything
   we would *reformat* lands in raw mode instead: comments, anchors, flow sequences,
@@ -716,20 +811,35 @@ Phases 0–3 are complete and Phase 4 (polish) is in progress; the shipped detai
   in the **future** fails *open* — a corrected clock must not disable update checks
   forever with no symptom. What it cannot cover is anything downstream of the network:
   see §D of `docs/ON-DEVICE-VERIFICATION.md`.
+- **Rail:** `tests/rail.test.ts` — every tab opens its own panel, checked against the real
+  `app.html` *and* the harness copy, which can fall behind it.
+- **Watcher:** `commands/workspace.rs` test, with a real watcher — reading the folder is not
+  reported as a change. Linux reports file *opens*, and Toril answers a change by reading, so
+  passing them on is an endless loop. App crate, so **not** in CI: `cargo test --workspace`.
 - **Vault search:** `cargo test -p vaultsearch` — the query semantics that are easy to get
   subtly wrong and impossible to notice: `^TODO:` finding every line rather than only the
   first (multi-line mode), `C++` and `a.b` being literal rather than a regex that happens to
   parse or fail, `(?:foo|bar)` binding the alternation as a group (`foo|bar` matches
   inside `sandbar` — a **wrong answer**, not an error), a zero-width pattern not reporting a
-  hit at every byte in the vault *and* on every filename, CRLF not returning a stray ``,
+  hit at every byte in the vault *and* on every filename, CRLF not returning a stray `\r`,
   clipping a long line of Japanese not splitting a character, and the caps truncating while
   still reporting the **true** totals. Plus the three safety rules: a note in `.trash/` is
-  not searchable, a path outside the vault is never read (directly or via `..`), and a
+  not searchable (by the first scan *or* by the watcher event a delete causes), a path outside the vault is never read (directly or via `..`), and a
   rootless index reads nothing at all. And `tests/searchpanel.test.ts` — the debounce, the
   length floor that counts *characters* so `眼鏡` is not refused, Enter overruling it, a slow
   answer never overwriting a newer one, a bad pattern rendering in place of results, and that
   a note's own text can never become markup (§3.3 — this is the one place vault content
   reaches the DOM outside the editor's sanitize path).
+- **Emoji / symbols:** `tests/emoji.test.ts` + `trademarkSymbols`/`symbolsBesideEmoji` in the
+  round-trip `preserved` class — ©/®/™ parse as text, load into a *mounted* view, and save
+  byte-exact, while the emoji-presentation forms (©️ ®️ ™️) stay image emoji. Red before the fix.
+- **Copy:** `tests/copy.test.ts` — real copy/cut/paste events on a mounted view: no `text/html`
+  from a plain copy, the same Markdown a save writes, and Toril's own copies (table cells,
+  callouts, marks, images) pasting back exactly.
+- **Failed loads:** `tests/tabs.test.ts` ("an activation that throws") — a document the editor
+  cannot load never becomes the active tab. `onActivate` throws *after* the editor state was
+  replaced, so `setActive` restores and reloads the previous tab, never flushes the editor into
+  the failed one, and rethrows; `openPath` then drops the never-activated tab.
 - Plus `vaultscan`, `imgasset`, `theme`, `statusbar`, `search`, `security`, `tabs` suites.
 
 > **The browser harness.** `dev-harness.html` is `app.html` plus a fake Tauri IPC bridge
@@ -782,8 +892,9 @@ pnpm tauri build        # production -> .exe + installer
 ```
 
 > **Two workflows.** `.github/workflows/ci.yml` runs the headless gates on every PR and on pushes to
-> `main` (§8). `.github/workflows/release.yml` fires only on a `v*` tag and builds the installers —
-> it does **not** run tests, which is why CI exists separately.
+> `main` (§8). `.github/workflows/release.yml` builds, signs and publishes on a `v*` tag.
+> On a PR that touches it, it rehearses with a test key and publishes nothing. It does **not** run the
+> test suite, which is why CI exists separately.
 
 Output: `src-tauri/target/release/` (raw `.exe`) and `…/bundle/` (NSIS installer). In
 `tauri.conf.json`: `bundle.targets` is an explicit list (`nsis` on Windows; `app`/`dmg` on macOS;
@@ -811,14 +922,25 @@ Output: `src-tauri/target/release/` (raw `.exe`) and `…/bundle/` (NSIS install
 > specifically, not about "installing Toril". MSI exists for the case it is actually good at — deploying
 > to several machines with Group Policy / Intune, where per-machine is what you want.
 >
-> **Any tag carrying a pre-release suffix must drop `msi` from `targets` again**, or the Windows leg of
-> the release build fails outright on the version-parse error above.
+> **Any tag carrying a pre-release suffix must drop `msi` from `targets` again**, and from the asset list
+> in `scripts/release/updater.mjs`. `release.yml` refuses such a tag up front until both are done.
 
 Code signing is optional for personal use; without it, Windows SmartScreen warns on first run —
 expected, not a bug.
 
+> **macOS must be ad-hoc signed, never left unsigned — `bundle.macOS.signingIdentity: "-"`.**
+> Without it the `.app` carries only the linker's signature on the executable (`flags=adhoc,
+> linker-signed`), which covers no resources. Gatekeeper reads that bundle as tampered with
+> and reports **"is damaged and can't be opened"**, which has *no* Open Anyway path. Every
+> macOS build through `v1.1.0` shipped that way. Ad-hoc signing (`-`) seals the bundle, so
+> the first launch gets the ordinary "could not verify" prompt with Open Anyway — the macOS
+> equivalent of the SmartScreen warning. Removing the warning entirely needs an Apple
+> Developer ID plus notarization (paid account, `APPLE_*` secrets in CI) — not set up.
+> Check a built app with `codesign --verify --deep --strict Toril.app`: it must pass.
+
 **Releases** are cut by pushing a `v*` git tag (e.g. `v0.1.0-alpha.5`), which triggers
-`.github/workflows/release.yml` (cross-platform `tauri-action` build → GitHub prerelease). **Always add
+`.github/workflows/release.yml` (preflight → build → sign → publish; `docs/RELEASE-SIGNING.md` §3).
+The `sign` job waits for approval once the `release` environment has a required reviewer. **Always add
 the release's notes to `CHANGELOG.md` before pushing the tag** — the changelog is the source of truth
 for the GitHub Release body.
 

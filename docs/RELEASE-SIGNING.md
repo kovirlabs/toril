@@ -8,16 +8,16 @@ because both are called "signing", so this file keeps them apart.
 | Answers | "Did this update really come from Toril?" | "Is this installer from a known publisher?" |
 | Needed for | The in-app updater to install anything | Windows SmartScreen to stop warning |
 | Costs | Nothing | An Azure subscription (monthly) + identity validation |
-| Blocks a release? | **Yes** — `release.yml` fails fast without it | No — builds unsigned, as today |
+| Blocks a release? | **Yes** — the `sign` job stops without it | No — builds unsigned, as today |
 
 ---
 
 ## 1. Update signing — required
 
 `bundle.createUpdaterArtifacts` is on, so every release build produces signed
-update artifacts plus a `latest.json` manifest. The bundler refuses to emit an
-*unsigned* update, which is why the release workflow checks for the key up front
-and stops with an explanation rather than failing deep in a Rust build.
+update artifacts plus a `latest.json` manifest. The release workflow signs them in
+a job of its own (section 3), which stops if the key is missing or does not match
+the committed public key.
 
 **One-time setup:**
 
@@ -30,9 +30,11 @@ It prints a public key and writes the private key to that path. Then:
 1. Paste the **public** key into `src-tauri/tauri.conf.json` →
    `plugins.updater.pubkey`. It ships inside the app and is what an installed
    copy uses to verify a downloaded update, so it must be committed.
-2. Add the **private** key file's *contents* as the repository secret
-   `TAURI_SIGNING_PRIVATE_KEY`.
-3. If you set a password, add it as `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+2. Add the **private** key file's *contents* as the secret `TAURI_SIGNING_PRIVATE_KEY`
+   in the `release` **environment** (Settings → Environments), not as a repository
+   secret, which any workflow could read. Limit the environment to tags matching
+   `v*` and add yourself as a required reviewer.
+3. If you set a password, add it there as `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
 
 **Keep the private key.** It is not recoverable, and it is not rotatable in the
 usual sense: every copy of Toril already installed verifies against the public
@@ -63,6 +65,11 @@ days. The wiring is already in place and inert until the secrets exist:
 - `.github/workflows/release.yml` — installs `trusted-signing-cli` and applies
   the overlay **only** when `AZURE_CLIENT_ID` is present.
 
+> **Decide this before adding the Azure secrets.** Windows signing has to happen while
+> the installer is being assembled, so the credentials would sit in the `build` job
+> beside npm and Cargo dependency code, the exposure section 3 removes for the updater
+> key. Unlike that key, Azure credentials can be revoked and replaced.
+
 **To enable it:**
 
 1. Create an Azure Trusted Signing account and a certificate profile, and
@@ -79,7 +86,55 @@ days. The wiring is already in place and inert until the secrets exist:
 
 ---
 
-## 3. What the app does with an update
+## 3. Keeping the release workflow safe
+
+The updater key must never be on a machine that runs npm or Cargo dependency code,
+which could steal it. So `release.yml` has four jobs:
+
+| Job | Does | Updater key | Can publish |
+|---|---|---|---|
+| `preflight` | Checks the tag and all three version numbers agree | no | no |
+| `build` | Builds each platform, using a throwaway updater key | no | no |
+| `sign` | Checks the files, signs them, verifies the signatures, writes `latest.json` | **yes** | no |
+| `publish` | Creates the release with every file at once | no | **yes** |
+
+**Never add a step to `sign` that runs project or dependency code.** That includes
+`pnpm build`, `pnpm test`, and any `pnpm install` without `--ignore-scripts`.
+`scripts/release/` runs there, so it may import only `node:` built-ins.
+
+This protects the key. It does not stop a malicious dependency from altering the app
+while it is being built.
+
+**Approving a release.** Once the `release` environment has a required reviewer, a tag
+builds and then waits for you: open the run on GitHub, choose *Review deployments*, and
+approve `release`.
+
+**Rehearsals.** A pull request that touches the workflow or `scripts/release/` runs
+everything except `publish`, signing with a test key. You can also start one by hand
+from the Actions tab.
+
+**Changing what a release contains** means editing the asset list in
+`scripts/release/updater.mjs` as well as `bundle.targets`. A pre-release tag such as
+`v1.2.0-beta.1` is refused until `msi` is removed from both.
+
+**Pinned actions.** Every action is pinned to a full commit SHA, and the workflow uses
+no build caches. Keep it that way when editing it.
+
+pnpm and Node are pinned to exact versions in the same file, because pnpm runs in the
+`sign` job. `tests/release.test.ts` fails if any of these pins is loosened.
+
+Pins do not update themselves. To move one, read the action's release notes, then get
+the commit for the new version and update both the SHA and the version comment:
+
+```bash
+gh api repos/actions/checkout/commits/v4.4.0 -q .sha
+```
+
+`trusted-signing-cli` is pinned by version in the same file.
+
+---
+
+## 4. What the app does with an update
 
 Policy lives in `src/update.ts` and is gated by `tests/update.test.ts`.
 

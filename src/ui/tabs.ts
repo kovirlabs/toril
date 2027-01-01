@@ -51,6 +51,9 @@ export interface TabState {
    * silently resurrect the old note beside the renamed one (§3).
    */
   removedOnDisk: boolean;
+  /** Where the shared editor was scrolled when this tab was last shown; unset
+   *  for a tab never shown yet, which opens at the top. */
+  scrollTop?: number;
 }
 
 export interface TabCallbacks {
@@ -70,7 +73,20 @@ export class TabManager {
   constructor(
     private readonly container: HTMLElement,
     private readonly cb: TabCallbacks,
-  ) {}
+  ) {
+    // The strip scrolls sideways once tabs reach their minimum width, but a
+    // mouse wheel only scrolls vertically — map it, or overflowed tabs are
+    // reachable only by dragging a scrollbar the strip no longer shows.
+    container.addEventListener(
+      "wheel",
+      (e) => {
+        if (e.deltaY === 0 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+        container.scrollLeft += e.deltaY;
+        e.preventDefault();
+      },
+      { passive: false },
+    );
+  }
 
   list(): readonly TabState[] {
     return this.items;
@@ -126,7 +142,26 @@ export class TabManager {
     if (prev) this.cb.onDeactivate(prev);
     this.activeId = id;
     const next = this.active();
-    if (next) this.cb.onActivate(next);
+    try {
+      if (next) this.cb.onActivate(next);
+    } catch (e) {
+      // A document the editor cannot load must never become the active tab.
+      // onActivate throws after the editor's *state* was replaced but before the
+      // screen redrew, so leaving `next` active would show the previous note
+      // while Save — which needs no dirty flag — wrote the half-loaded text over
+      // the file that failed. Put `prev` back (re-loading it is what clears the
+      // half-loaded state) and let the caller report the failure. The failed
+      // tab stays in the list with its buffer untouched: it was never active, so
+      // nothing was ever flushed into it, and a recovered buffer is not dropped.
+      this.activeId = prev?.id ?? null;
+      try {
+        if (prev) this.cb.onActivate(prev);
+      } catch {
+        this.activeId = null; // nothing loadable to fall back to
+      }
+      this.render();
+      throw e;
+    }
     this.render();
   }
 
@@ -190,6 +225,7 @@ export class TabManager {
       const label = document.createElement("span");
       label.className = "tab-label";
       label.textContent = `${tab.dirty ? "• " : ""}${tab.name}`;
+      label.title = tab.path ?? tab.name; // the label may be ellipsized
       label.addEventListener("click", () => this.setActive(tab.id));
 
       const close = document.createElement("button");
@@ -203,6 +239,9 @@ export class TabManager {
 
       el.append(label, close);
       this.container.append(el);
+      // A re-render rebuilds the strip; without this the active tab could sit
+      // clipped past the edge — including a tab that was just opened.
+      if (tab.id === this.activeId) el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     }
   }
 }

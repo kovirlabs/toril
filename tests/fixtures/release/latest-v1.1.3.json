@@ -1,0 +1,51 @@
+{
+  "version": "1.1.3",
+  "notes": "Toril — a WYSIWYG markdown editor on Tauri + Rust. Your notes stay plain\n`.md` and `.html` files in ordinary folders.\n\n**What changed in this release: see [CHANGELOG.md](https://github.com/kovirlabs/toril/blob/main/CHANGELOG.md)**,\nwhich is the source of truth for these notes (CLAUDE.md §9/§10).\n\nDownload the installer for your platform from the assets below. Back up\nanything important, as with any editor.\n\nWindows: SmartScreen will warn on first run (the build is unsigned) — that is expected.",
+  "pub_date": "2026-11-26T13:15:08.133Z",
+  "platforms": {
+    "darwin-aarch64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNkZZbER3UTRYQmR3dk1BUCtEdjdjZjluM2c3NmFOTFFrMnRVdXRGZGs1d1owd2ZUSHpzVklvb3c0ZmtiZzk2eW9RNnNTRU14bThqY1BBdVlrSGYwSkUwalU4ZkYwckFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1Njk4NjE5CWZpbGU6VG9yaWwuYXBwLnRhci5negl2ZXJzaW9uOjEuMS4zCktRRmgwSVptK1BwY09mUnJWa05qdmczdGR3Y09TYkswbGhwL0IvMExoYUd6L3o1aEhpWEk4a0Rlb0tKU01ScjFPUC9UQzZ4ekVHbHNLd3Y2ZWdXYkFBPT0K",
+      "url": "https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_aarch64.app.tar.gz"
+    },
+    "darwin-aarch64-app": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNkZZbER3UTRYQmR3dk1BUCtEdjdjZjluM2c3NmFOTFFrMnRVdXRGZGs1d1owd2ZUSHpzVklvb3c0ZmtiZzk2eW9RNnNTRU14bThqY1BBdVlrSGYwSkUwalU4ZkYwckFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1Njk4NjE5CWZpbGU6VG9yaWwuYXBwLnRhci5negl2ZXJzaW9uOjEuMS4zCktRRmgwSVptK1BwY09mUnJWa05qdmczdGR3Y09TYkswbGhwL0IvMExoYUd6L3o1aEhpWEk4a0Rlb0tKU01ScjFPUC9UQzZ4ekVHbHNLd3Y2ZWdXYkFBPT0K",
+      "url": "https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_aarch64.app.tar.gz"
+    },
+    "darwin-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNkZZbER3UTRYQlU5SGRIYXlVRnZ6ZWk5TUZrQWlBd2dWMStmSWR5aU9zS014aEhITUtXeUZ2OXRTeFZ2b2FSc1JTN09wZzRwcmNVVkpzRlUrT1RUNk5XSXBTOGVZZWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1Njk4ODE4CWZpbGU6VG9yaWwuYXBwLnRhci5negl2ZXJzaW9uOjEuMS4zCm1qWFYrbnFwUXF6RzRRaTZUeC9zczdRS0hrZllLakd0M2wvOCtOY2JjV2piT3hPSWYxQmdtRi9Mc1VMcGYxMHpJcld4WUlab0JWQkx2T0hSWTF6WkFRPT0K",
+      "url": "https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_x64.app.tar.gz"
+    },
+    "darwin-x86_64-app": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNkZZbER3UTRYQlU5SGRIYXlVRnZ6ZWk5TUZrQWlBd2dWMStmSWR5aU9zS014aEhITUtXeUZ2OXRTeFZ2b2FSc1JTN09wZzRwcmNVVkpzRlUrT1RUNk5XSXBTOGVZZWc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1Njk4ODE4CWZpbGU6VG9yaWwuYXBwLnRhci5negl2ZXJzaW9uOjEuMS4zCm1qWFYrbnFwUXF6RzRRaTZUeC9zczdRS0hrZllLakd0M2wvOCtOY2JjV2piT3hPSWYxQmdtRi9Mc1VMcGYxMHpJcld4WUlab0JWQkx2T0hSWTF6WkFRPT0K",
+      "url": "https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_x64.app.tar.gz"
+    },
+    "linux-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNkZZbER3UTRYQmVZNXdMMXhRdmZqSzN1dEZIYTlzalFNcUlTSUptMXdCcjdkenp1RUlvZnhGcG1rSEdocmlzQjFGTWtCaU9RTStETm9JalVheWJNZ2dBSXQ2b01kdUFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1Njk4ODY0CWZpbGU6VG9yaWxfMS4xLjNfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjoxLjEuMwpXa1JpOWd1M2l6cUNaRUtFZGJkei9valEweGo3RGt2QVJMSEtxQ1JXR2dOTUZMVDB3eVd0OHJxbHNhTUt3Qzg1enNXZks4UTFsOU8vMERTSTg1TFJBQT09Cg==",
+      "url": "https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_1.1.3_amd64.AppImage"
+    },
+    "linux-x86_64-appimage": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNkZZbER3UTRYQmVZNXdMMXhRdmZqSzN1dEZIYTlzalFNcUlTSUptMXdCcjdkenp1RUlvZnhGcG1rSEdocmlzQjFGTWtCaU9RTStETm9JalVheWJNZ2dBSXQ2b01kdUFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1Njk4ODY0CWZpbGU6VG9yaWxfMS4xLjNfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjoxLjEuMwpXa1JpOWd1M2l6cUNaRUtFZGJkei9valEweGo3RGt2QVJMSEtxQ1JXR2dOTUZMVDB3eVd0OHJxbHNhTUt3Qzg1enNXZks4UTFsOU8vMERTSTg1TFJBQT09Cg==",
+      "url": "https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_1.1.3_amd64.AppImage"
+    },
+    "linux-x86_64-deb": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNkZZbER3UTRYQldsS055R0s2cmxmclh5UnNPc1prVXhEbkIraGQzS0VMQm52UVE2WmlOcEJ0czRRN3NCSTg2blIySjVEeTZmK3AxeUswMXhFc3QySHZHalhVSFROL3cwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1Njk4ODY0CWZpbGU6VG9yaWxfMS4xLjNfYW1kNjQuZGViCXZlcnNpb246MS4xLjMKWTAvSHlzbHgwdXpDamkwSWZjbUZCaWwxdHAzUUhnTWVkemJLaVNEaU9WUTRJWE01QXhvVmM3V0ZGUDBCNFJubGp2NCtwZGQ1SE5SQVB2enFuSzFlQUE9PQo=",
+      "url": "https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_1.1.3_amd64.deb"
+    },
+    "linux-x86_64-rpm": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNkZZbER3UTRYQlVWZkMyM0VuQk9zSTF0Z0U5dHZqakRBV1RPeW95S2pSOXphRFhvVFB0M0NsbSsyQVlvcTZwUUdjZU9CSDl6SnVMYWJacFBrZWFMQzR2eVJDbm1ZbXdzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1Njk4ODY0CWZpbGU6VG9yaWwtMS4xLjMtMS54ODZfNjQucnBtCXZlcnNpb246MS4xLjMKclRWbzJ1R3pCRWM2Y0pLZ1c2dG1HVHVxd3NqeFNEZU5jWHQ0UU0xcERFTnlUMzZ2TzFZL2doOFJMTGk3dDY2akdRb1lMSy9lVkZZYlRKN0djNFNpQnc9PQo=",
+      "url": "https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril-1.1.3-1.x86_64.rpm"
+    },
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNkZZbER3UTRYQmNVUFNFMDhGMStyRDRTcEtzZnFHbWM3ZXBFMnhab3cySGVIa2NBZDZ6N3paYVZZcWp1WjB1OXJjM0paeERtSVBIQU1VUWtPbCtqQ0FFYlF4Mk90YUFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1Njk4OTAzCWZpbGU6VG9yaWxfMS4xLjNfeDY0X2VuLVVTLm1zaQl2ZXJzaW9uOjEuMS4zCi9nVkpUV2EzNnlReXlYMEdhb2o2b3hmd0hMaFgvQkFSWFFqSXZ3RGhNMmVhT0sxT1BYN1cxY1JpdXdUS1BZUXpDU0pyU2pFeGlIS0JjN2Y0OUgrekFRPT0K",
+      "url": "https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_1.1.3_x64_en-US.msi"
+    },
+    "windows-x86_64-msi": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNkZZbER3UTRYQmNVUFNFMDhGMStyRDRTcEtzZnFHbWM3ZXBFMnhab3cySGVIa2NBZDZ6N3paYVZZcWp1WjB1OXJjM0paeERtSVBIQU1VUWtPbCtqQ0FFYlF4Mk90YUFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1Njk4OTAzCWZpbGU6VG9yaWxfMS4xLjNfeDY0X2VuLVVTLm1zaQl2ZXJzaW9uOjEuMS4zCi9nVkpUV2EzNnlReXlYMEdhb2o2b3hmd0hMaFgvQkFSWFFqSXZ3RGhNMmVhT0sxT1BYN1cxY1JpdXdUS1BZUXpDU0pyU2pFeGlIS0JjN2Y0OUgrekFRPT0K",
+      "url": "https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_1.1.3_x64_en-US.msi"
+    },
+    "windows-x86_64-nsis": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTNkZZbER3UTRYQlhZZmM2VVNQWFErUDBnT0YzYTEwZmFlQzF6bWd5RVBoWWdXSStUaHpweEFqSnlvNmtTcFlYQjBGNzFuOUpRY0hXZGg0SjhkMXNuQWljblh4YUk4N0FvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk1Njk4OTAzCWZpbGU6VG9yaWxfMS4xLjNfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjEuMS4zCko4dWR2NTVOQkxZcnFISEtmWDFCZGxkYUhjR3RGdjRLTjdVZDEzKzJPZklmNHJsNHFRRFpMMEhnVVM5QzllV0lqNmtuZTRnMStlY3ByQmYwTVJyQkRnPT0K",
+      "url": "https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_1.1.3_x64-setup.exe"
+    }
+  }
+}
