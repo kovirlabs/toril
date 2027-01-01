@@ -41,7 +41,7 @@ fn scan_dir(dir: &Path) -> io::Result<Vec<FileNode>> {
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
+        if is_hidden(&name) {
             continue; // hidden: .git, .obsidian, dotfiles
         }
         let path = entry.path();
@@ -90,6 +90,27 @@ fn is_visibly_empty(dir: &Path) -> bool {
             .any(|e| !e.file_name().to_string_lossy().starts_with('.')),
         Err(_) => false,
     }
+}
+
+/// Whether [`scan`] would list a note at `relative`, a path *below* the scanned
+/// folder. For callers told about one file (a watcher event) who must reach the
+/// same answer as a full walk. Looks at names only, not at the disk.
+pub fn lists_note(relative: &Path) -> bool {
+    !passes_hidden(relative)
+        && relative
+            .file_name()
+            .is_some_and(|name| is_markdown(&name.to_string_lossy()))
+}
+
+/// Whether any part of `relative` is hidden, so [`scan`] would never reach it.
+pub fn passes_hidden(relative: &Path) -> bool {
+    relative
+        .components()
+        .any(|part| is_hidden(&part.as_os_str().to_string_lossy()))
+}
+
+fn is_hidden(name: &str) -> bool {
+    name.starts_with('.')
 }
 
 fn is_markdown(name: &str) -> bool {

@@ -49,21 +49,25 @@ export class Rail {
   }
 
   /**
-   * Show one panel and hide the other.
+   * Show one panel and hide the others.
    *
    * Panels are hidden with the `hidden` attribute rather than being detached, so
    * each keeps its scroll position and its DOM across a switch — re-rendering
    * the outline every time the tab changed would lose the reader's place.
    */
   setActive(tab: RailTab): void {
+    let shown: string | null = null;
     for (const el of this.tabs) {
       const isActive = el.dataset.tab === tab;
+      // The markup already says which panel a tab opens; a panel's id need not
+      // be the tab's name (`search` opens `#searchpanel`).
+      if (isActive) shown = el.getAttribute("aria-controls");
       el.setAttribute("aria-selected", String(isActive));
       // Only the selected tab is a tab stop; arrow keys move within the set.
       el.tabIndex = isActive ? 0 : -1;
     }
     for (const panel of this.container.querySelectorAll<HTMLElement>(".rail-panel")) {
-      panel.hidden = panel.id !== tab;
+      panel.hidden = panel.id !== shown;
     }
   }
 

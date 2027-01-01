@@ -436,6 +436,15 @@
             >
               ⟲
             </button>
+            <button
+              id="btn-rail-search"
+              class="pane-toggle"
+              type="button"
+              title="Search Notes (Ctrl+Shift+F)"
+              aria-label="Toggle vault search"
+            >
+              ⌕
+            </button>
           </div>
         </nav>
 
@@ -475,10 +484,22 @@
             >
               History
             </button>
+            <button
+              class="rail-tab"
+              id="rail-tab-search"
+              type="button"
+              role="tab"
+              data-tab="search"
+              aria-controls="searchpanel"
+              aria-selected="false"
+            >
+              Search
+            </button>
           </div>
           <div class="rail-body">
             <div class="rail-panel" id="outline" role="tabpanel" aria-labelledby="rail-tab-outline"></div>
             <div class="rail-panel" id="history" role="tabpanel" aria-labelledby="rail-tab-history" hidden></div>
+            <div class="rail-panel" id="searchpanel" role="tabpanel" aria-labelledby="rail-tab-search" hidden></div>
           </div>
         </div>
       </aside>

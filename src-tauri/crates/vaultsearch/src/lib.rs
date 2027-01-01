@@ -295,6 +295,13 @@ impl Index {
                 "path is outside the indexed folder",
             ));
         }
+        // A delete creates `.trash/<id>/`, and the watcher names that folder.
+        if self
+            .relative(dir)
+            .is_none_or(|r| vaultscan::passes_hidden(&r))
+        {
+            return Ok(0);
+        }
         let tree = vaultscan::scan(dir)?;
         let mut paths = Vec::new();
         collect_files(&tree, &mut paths);
@@ -337,6 +344,17 @@ impl Index {
         }
     }
 
+    /// `path` with the indexed folder taken off the front. Resolved on disk only
+    /// when the two are spelled differently.
+    fn relative(&self, path: &Path) -> Option<PathBuf> {
+        let root = self.root.as_ref()?;
+        if let Ok(rest) = path.strip_prefix(root) {
+            return Some(rest.to_path_buf());
+        }
+        let (root, path) = (root.canonicalize().ok()?, path.canonicalize().ok()?);
+        path.strip_prefix(root).ok().map(Path::to_path_buf)
+    }
+
     /// Put `content` in the index under `path`, replacing anything there.
     pub fn insert(&mut self, path: impl Into<PathBuf>, content: impl Into<String>) {
         let path = path.into();
@@ -353,6 +371,14 @@ impl Index {
     pub fn upsert_from_disk(&mut self, path: impl AsRef<Path>) -> bool {
         let path = path.as_ref();
         if !self.contains(path) {
+            return false;
+        }
+        // The watcher reports every file, so "is this a note?" has to be asked
+        // here too. Without it a note moved to `.trash/` comes straight back.
+        if !self
+            .relative(path)
+            .is_some_and(|r| vaultscan::lists_note(&r))
+        {
             return false;
         }
         match read_note(path) {
@@ -1050,6 +1076,46 @@ mod tests {
         let r = index.search(&Query::new("secret plans")).unwrap();
         assert_eq!(r.total_files, 1);
         assert_eq!(r.files[0].name, "kept.md");
+    }
+
+    #[test]
+    fn a_watcher_event_for_a_trashed_note_does_not_index_it() {
+        // `load` never sees `.trash/`, but the watcher names the file's new home
+        // there the moment a delete lands. That path must not get in either.
+        let dir = TempDir::new();
+        let trashed = dir.0.join(".trash/abc/deleted.md");
+        write(&trashed, "secret plans");
+        let mut index = Index::load(&dir.0).unwrap();
+
+        assert!(!index.upsert_from_disk(&trashed));
+        assert_eq!(index.index_tree(dir.0.join(".trash/abc")).unwrap(), 0);
+        assert_eq!(index.search(&Query::new("secret")).unwrap().total_files, 0);
+        assert!(index.skipped().is_empty());
+    }
+
+    #[test]
+    fn a_watcher_event_for_a_file_that_is_not_a_note_does_not_index_it() {
+        let dir = TempDir::new();
+        let mut index = Index::load(&dir.0).unwrap();
+        for name in ["data.json", "photo.png", ".draft.md", ".obsidian/app.md"] {
+            let path = dir.0.join(name);
+            write(&path, "needle");
+            assert!(!index.upsert_from_disk(&path), "{name}");
+        }
+        assert!(index.is_empty());
+        assert!(index.skipped().is_empty());
+    }
+
+    #[test]
+    fn a_vault_inside_a_hidden_folder_still_updates() {
+        // Only the part *below* the vault decides: the folder the user opened may
+        // itself live under something like `~/.notes`.
+        let dir = TempDir::new();
+        let vault = dir.0.join(".notes/vault");
+        let note = vault.join("sub/Note.MARKDOWN");
+        write(&note, "needle");
+        let mut index = Index::rooted(&vault);
+        assert!(index.upsert_from_disk(&note));
     }
 
     #[test]
