@@ -11,6 +11,12 @@ GitHub Release notes plus the commits that shipped in it.
 
 ## [Unreleased]
 
+## [v1.2.0] — 2027-01-01
+
+Search every note in a folder, copy plain Markdown, and several fixes for ways Toril could
+damage a file when saving it. **If your notes contain LaTeX math, or you save private files
+on macOS or Linux, please update.**
+
 ### Added
 - **Search every note in the folder.** A new **Search** tab in the right-hand panel,
   or **Ctrl+Shift+F**, finds text across your whole vault rather than just the note

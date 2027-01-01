@@ -13,7 +13,7 @@ It is built on Tauri 2, TypeScript, and Milkdown. The primary platform is
 
 > **Status: 1.0.** The editor and the workflow around it work, and your notes stay
 > plain files you can walk away with. Installers:
-> **[v1.1.3](https://github.com/kovirlabs/toril/releases/latest)**.
+> **[v1.2.0](https://github.com/kovirlabs/toril/releases/latest)**.
 >
 > Keep backups of anything important, as with any editor. See
 > [CHANGELOG.md](./CHANGELOG.md) for what each release changed.
@@ -38,6 +38,10 @@ This is what the current installer gives you.
 - **Clipboard image paste** — pasted images are written beside the document.
 - **Themes** (System / Light / Dark), a formatting toolbar, a status bar with
   word and character count, and a native menu.
+- **Search across every note** in the open folder (Ctrl+Shift+F), held in memory
+  with no index file.
+- **Copy gives plain Markdown.** Copy as Rich Text (Ctrl+Shift+C) is for Word, email
+  and chat.
 - **Find and Replace, Save All**, an unsaved-changes guard on close, and opening
   files by double-click or "Open with".
 
@@ -56,8 +60,8 @@ distinction matters, so they are listed separately.
 
 **Not yet built:**
 
-- Math rendering (KaTeX) and PDF export.
-- Global search across a vault, and wikilink navigation and backlinks.
+- Math rendering (KaTeX) and PDF export. LaTeX math is kept as you wrote it.
+- Wikilink navigation and backlinks.
   Obsidian's `[[links]]`, `![[embeds]]` and `> [!callouts]` are kept intact when
   Toril saves a note, but are not yet clickable or rendered.
 - Signed installers, so Windows SmartScreen and macOS Gatekeeper warn on first
@@ -72,18 +76,18 @@ Installers are on the
 
 | Platform | Download |
 |---|---|
-| **Windows** | [`Toril_1.1.3_x64-setup.exe`](https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_1.1.3_x64-setup.exe) |
-| **Windows** (MSI, for IT deployment) | [`Toril_1.1.3_x64_en-US.msi`](https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_1.1.3_x64_en-US.msi) |
-| **macOS** (Apple Silicon) | [`Toril_1.1.3_aarch64.dmg`](https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_1.1.3_aarch64.dmg) |
-| **macOS** (Intel) | [`Toril_1.1.3_x64.dmg`](https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_1.1.3_x64.dmg) |
-| **Linux** (AppImage) | [`Toril_1.1.3_amd64.AppImage`](https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_1.1.3_amd64.AppImage) |
-| **Linux** (Debian/Ubuntu) | [`Toril_1.1.3_amd64.deb`](https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril_1.1.3_amd64.deb) |
-| **Linux** (Fedora/RHEL) | [`Toril-1.1.3-1.x86_64.rpm`](https://github.com/kovirlabs/toril/releases/download/v1.1.3/Toril-1.1.3-1.x86_64.rpm) |
+| **Windows** | [`Toril_1.2.0_x64-setup.exe`](https://github.com/kovirlabs/toril/releases/download/v1.2.0/Toril_1.2.0_x64-setup.exe) |
+| **Windows** (MSI, for IT deployment) | [`Toril_1.2.0_x64_en-US.msi`](https://github.com/kovirlabs/toril/releases/download/v1.2.0/Toril_1.2.0_x64_en-US.msi) |
+| **macOS** (Apple Silicon) | [`Toril_1.2.0_aarch64.dmg`](https://github.com/kovirlabs/toril/releases/download/v1.2.0/Toril_1.2.0_aarch64.dmg) |
+| **macOS** (Intel) | [`Toril_1.2.0_x64.dmg`](https://github.com/kovirlabs/toril/releases/download/v1.2.0/Toril_1.2.0_x64.dmg) |
+| **Linux** (AppImage) | [`Toril_1.2.0_amd64.AppImage`](https://github.com/kovirlabs/toril/releases/download/v1.2.0/Toril_1.2.0_amd64.AppImage) |
+| **Linux** (Debian/Ubuntu) | [`Toril_1.2.0_amd64.deb`](https://github.com/kovirlabs/toril/releases/download/v1.2.0/Toril_1.2.0_amd64.deb) |
+| **Linux** (Fedora/RHEL) | [`Toril-1.2.0-1.x86_64.rpm`](https://github.com/kovirlabs/toril/releases/download/v1.2.0/Toril-1.2.0-1.x86_64.rpm) |
 
 <details>
 <summary><b>Installing on Windows</b></summary>
 
-**1. Download** `Toril_1.1.3_x64-setup.exe` from the table above.
+**1. Download** `Toril_1.2.0_x64-setup.exe` from the table above.
 
 **2. Unblock it if Windows marked it.** Files downloaded from the internet carry
 a "mark of the web". If the installer refuses to start, right-click it →
@@ -140,9 +144,9 @@ Toril…"*. Open **System Settings → Privacy & Security**, scroll down, and cl
 > later. Nothing was wrong with the download itself.
 
 **Linux:** the AppImage is portable —
-`chmod +x Toril_1.1.3_amd64.AppImage` and run it. Or install the `.deb`
-(`sudo apt install ./Toril_1.1.3_amd64.deb`) or `.rpm`
-(`sudo dnf install ./Toril-1.1.3-1.x86_64.rpm`).
+`chmod +x Toril_1.2.0_amd64.AppImage` and run it. Or install the `.deb`
+(`sudo apt install ./Toril_1.2.0_amd64.deb`) or `.rpm`
+(`sudo dnf install ./Toril-1.2.0-1.x86_64.rpm`).
 
 </details>
 
