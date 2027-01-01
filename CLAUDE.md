@@ -80,6 +80,16 @@ with or without this module — remark moves a space out of a strikethrough boun
 `main`, not yet fixed). Table column padding is computed before minimization, so a cell holding
 `[[x\|y]]` may pad a character or two wide (pinned as `wikilinkAliasInTable`).
 
+**LaTeX math is preserved, not rendered — `fix/math-escapes`.** Markdown reads `\{` as an escape, so
+math lost its backslashes when a note was *loaded*, before saving started. `src/editor/math.ts` holds
+the one definition of where math is (`mathRanges`, Obsidian's rules, "not math" when in doubt). A
+micromark extension reads such a span as plain text, and `nodeToMarkdown` takes remark's escapes back
+out of it. Inside math a backslash is content, so `escapes.ts` never touches it. Known limits: `$…$`
+must be on one line. A `$$` block with text directly above or below (a callout title counts) that has
+a line starting with `+` or `-` is still read as a list, so its backslashes are lost and `+` becomes
+`-`. So is one opened mid-line over several lines. Indentation inside `$$` is dropped, and emoji
+shortcodes are still converted. Copying *part* of a formula escapes it, as for any text.
+
 **HTML as a first-class editable format — shipped in v0.1.1-alpha.1.** Open/edit/save `.html`
 WYSIWYG alongside `.md`, motivated by AI assistants emitting rich HTML instead of Markdown. The editor
 engine is unchanged — HTML is the native shape of a ProseMirror doc, so it is a second canonical
@@ -379,6 +389,7 @@ toril/
 │   │   ├── milkdown.ts        # WYSIWYG setup + plugins (incl. clipboard-image paste, §6)
 │   │   ├── serializer.ts      # the ONE markdown <-> doc converter (§3.2)
 │   │   ├── escapes.ts         # proof-checked escape minimization, used only by serializer.ts
+│   │   ├── math.ts            # keeps LaTeX math as written; does not render it (§0)
 │   │   ├── emoji.ts           # the ONE emoji stack: upstream + ©/®/™ kept as text (§6)
 │   │   ├── html-serializer.ts # the ONE HTML <-> doc converter (§3.2/§3.3)
 │   │   └── html-constructs.ts # richer HTML-only schema: callout/details/dl/mark/sub/sup (§6)
@@ -752,6 +763,8 @@ Phases 0–3 are complete and Phase 4 (polish) is in progress; the shipped detai
   and a 200-case randomized property over the real parser (the saved file loads
   exactly as the fully escaped file would, and is stable wherever the old output was).
   Verified with teeth: forcing the verifier to accept everything fails 8 tests.
+- **Math:** `tests/math.test.ts` — math in paragraphs, `$$` blocks, lists, quotes, tables and links is
+  saved as written, dollars in prose are not math, and 200 random mixes load the same after a save.
 - **Front-matter properties:** `tests/frontmatter-values.test.ts` — Obsidian's own
   writes come back as typed rows (the feature is useless otherwise), and everything
   we would *reformat* lands in raw mode instead: comments, anchors, flow sequences,

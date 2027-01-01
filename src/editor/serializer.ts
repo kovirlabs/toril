@@ -12,6 +12,7 @@ import type { Ctx } from "@milkdown/kit/ctx";
 import type { Node } from "@milkdown/kit/prose/model";
 import { replaceAll } from "@milkdown/kit/utils";
 import { minimizeEscapes } from "./escapes";
+import { unescapeMath } from "./math";
 
 /**
  * Serialize the editor's current document to canonical markdown.
@@ -37,7 +38,10 @@ export function docToMarkdown(editor: Editor): string {
 export function nodeToMarkdown(ctx: Ctx, live: Node): string {
   const serializer = ctx.get(serializerCtx);
   const parser = ctx.get(parserCtx);
-  const escaped = serializer(live);
+  const output = serializer(live);
+  let escaped = unescapeMath(output);
+  // Trust the plain output only where it is the one that loads as this document.
+  if (escaped !== output && !parser(escaped).eq(live) && parser(output).eq(live)) escaped = output;
 
   let escapedDoc: Node | null = null;
   let lastRef: string | null = null;

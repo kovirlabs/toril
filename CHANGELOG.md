@@ -11,6 +11,12 @@ GitHub Release notes plus the commits that shipped in it.
 
 ## [Unreleased]
 
+## [v1.2.0] — 2027-01-01
+
+Search every note in a folder, copy plain Markdown, and several fixes for ways Toril could
+damage a file when saving it. **If your notes contain LaTeX math, or you save private files
+on macOS or Linux, please update.**
+
 ### Added
 - **Search every note in the folder.** A new **Search** tab in the right-hand panel,
   or **Ctrl+Shift+F**, finds text across your whole vault rather than just the note
@@ -38,6 +44,18 @@ GitHub Release notes plus the commits that shipped in it.
   **Edit → Copy as Rich Text** (Ctrl+Shift+C).
 
 ### Fixed
+- **Saving a note no longer damages LaTeX math.** When you edited a note and saved it, math
+  anywhere in that note could lose characters: `$\{1, 2\}$` became `${1, 2}$`, `50\%` became
+  `50%`, and a line starting with `+` in a `$$` block could become `-`. Toril now keeps
+  them. It still shows math as text rather than drawing it, and indentation inside a `$$`
+  block is still removed, which does not change the formula.
+
+  Two cases are not covered yet: a `$…$` formula split over two lines, and a `$$` block with
+  text directly above or below it that has a line starting with `+` or `-`. Leave a blank
+  line around `$$` blocks to be safe.
+
+  Toril cannot tell which characters an earlier version removed. If a note with math looks
+  wrong, the **History** panel may still hold the copy from before that save.
 - **Toril no longer damages files it can't edit.** A `.yaml`, `.json` or other file opened
   with Toril was read as Markdown, and saving rewrote it: indentation was lost and
   backslashes were added. Toril now says it can't edit the file and leaves it alone.
