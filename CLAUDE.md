@@ -645,6 +645,7 @@ frontend never touches the filesystem directly; it asks via `invoke()`.
 | Front matter | **Not a Milkdown plugin, by design** — `src/editor/frontmatter.ts` splits the block off at the load/serialize boundary so it never enters the ProseMirror doc (§3). Edited in `src/ui/properties.ts`, a collapsible strip above the writing surface: typed rows for a block that provably re-serializes byte-exact, raw text for anything else |
 | Source / Typewriter / Focus modes | **Dropped as low-value** (§0/§8); Source mode would use CodeMirror 6, both backed by `serializer.ts` |
 | Themes | `theme.ts` writes `html[data-theme]`; colors are CSS variables in `styles.css`; persisted in settings |
+| Copy | `src/editor/copy.ts` — Ctrl+C/X put **markdown only** on the clipboard (no `text/html`), via `serializer.ts`'s `nodeToMarkdown`; Copy as Rich Text (Ctrl+Shift+C) adds the HTML. A paste of Toril's own last copy reuses the remembered slice, so moving text inside the app is exact |
 | Clipboard image paste | `$prose` `handlePaste` in `milkdown.ts` → `save_clipboard_image` writes to `assets/` (`imgasset`, content-hashed for dedup) → inserted as a canonical image node (not raw text, §3.2). Requires a saved doc. |
 
 ---

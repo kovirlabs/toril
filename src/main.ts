@@ -5,6 +5,7 @@
 import "@milkdown/theme-nord/style.css";
 import "./styles.css";
 import { editorViewCtx, type Editor } from "@milkdown/kit/core";
+import { copyAsRichText } from "./editor/copy";
 import { type CaretSnapshot, caretOf, createEditor, resetHistory } from "./editor/milkdown";
 import { docToMarkdown, markdownToDoc } from "./editor/serializer";
 import { docToHtml, htmlToDoc } from "./editor/html-serializer";
@@ -1954,11 +1955,22 @@ const ACTIONS: Record<string, () => void> = {
   menu_recent_clear: () => clearRecentFiles(),
   menu_export_html: () => void doExportHtml(),
   menu_export_rtf: () => void doExportRtf(),
+  menu_copy_rich: () => doCopyRich(),
   menu_find: () => searchBar?.open(),
   menu_about: () => void showAbout(),
 };
 
 const dispatcher = new ActionDispatcher();
+
+/** Copy with formatting, for Word, email and chat. Plain Ctrl+C is markdown. */
+function doCopyRich(): void {
+  const result = copyAsRichText(editor);
+  if (result === "copied") setStatus("Copied as rich text");
+  else if (result === "empty") setStatus("Select some text to copy first");
+  // A webview may refuse a copy it cannot tie to a keypress in the page, which
+  // a native menu click is not. The shortcut always is.
+  else setStatus("Could not copy from the menu. Press Ctrl+Shift+C instead");
+}
 
 /**
  * Run a named action, at most once per physical trigger.
@@ -2002,6 +2014,8 @@ function shortcutAction(e: KeyboardEvent): string | null {
       return e.shiftKey ? "menu_open_folder" : "menu_open";
     case "n":
       return "menu_new";
+    case "c":
+      return e.shiftKey ? "menu_copy_rich" : null; // plain Ctrl+C stays native
     case "f":
       return "menu_find";
     case "e":

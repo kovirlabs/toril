@@ -255,6 +255,18 @@ Toril itself performed, and whether the version history actually followed the fi
       file in the vault from outside (or let a sync client do it). The field must keep
       what you typed; the new tree must appear as soon as you confirm or cancel.
 
+## F. Copy as Markdown (`fix/copy-plain-markdown`, 2026-12-31)
+
+- [ ] **F1.** Ctrl+C a paragraph with bold text and a `[[link]]`; paste into Notepad, Word
+      and Teams. All three show plain Markdown with no added backslashes.
+- [ ] **F2.** Ctrl+Shift+C the same text; Word and Teams show it formatted.
+- [ ] **F3.** Edit → Copy as Rich Text by mouse. Either it copies, or the status bar says to
+      use Ctrl+Shift+C. If the webview refuses it, consider writing the clipboard from Rust.
+- [ ] **F4.** Ctrl+X removes the text; Ctrl+V puts it back identically; Ctrl+Z undoes each.
+- [ ] **F5.** Edit → Copy and the right-click Copy behave the same as Ctrl+C.
+
+---
+
 ## B. Standing items (pre-existing, not from this branch)
 
 - [ ] **B1 — HTML as a first-class format.** Open a real AI-authored `.html` artifact,
