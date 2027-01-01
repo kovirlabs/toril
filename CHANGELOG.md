@@ -11,6 +11,26 @@ GitHub Release notes plus the commits that shipped in it.
 
 ## [Unreleased]
 
+### Added
+- **Search every note in the folder.** A new **Search** tab in the right-hand panel,
+  or **Ctrl+Shift+F**, finds text across your whole vault rather than just the note
+  you have open. Results are grouped by note with the matching lines under each one;
+  clicking one opens the note and, for a plain search, highlights the first match.
+  Notes whose *name* matches come first, then whichever has the most matches.
+
+  Toggles for **match case**, **whole word** and **regular expression** sit beside the
+  box. Ordinary searches are literal, so looking for `C++` or `a.b` finds exactly
+  that — no escaping, and nothing silently reinterpreted as a pattern.
+
+  **Nothing is written to disk.** Toril does not build a search index file: it holds
+  your notes' text in memory while the app is running and rebuilds it next time. There
+  is no index to go stale, corrupt, or disagree with your files, and nothing new
+  appears in your folder. Notes you have deleted stay out of the results, and a file
+  outside the folder you opened is never read.
+
+  The count above the results says what was *found*, not what fits on screen — if a
+  search matches more than is shown, it says so rather than quietly stopping.
+
 ### Changed
 - **Copy now gives you plain Markdown.** Copying used to put formatted HTML on the
   clipboard beside the Markdown, and most apps pasted the HTML. Ctrl+C and Ctrl+X now
@@ -18,6 +38,8 @@ GitHub Release notes plus the commits that shipped in it.
   **Edit → Copy as Rich Text** (Ctrl+Shift+C).
 
 ### Fixed
+- **Linux: an open folder no longer keeps Toril busy.** Reading a file counted as a change
+  to the folder, so each refresh of the files pane set off the next one.
 - **Copied text no longer gains backslashes.** `[[Wiki Link]]` copied as
   `\[\[Wiki Link]]` and `snake_case` as `snake\_case`. Copying now uses the same
   conversion as saving, which was fixed in v1.1.2.
