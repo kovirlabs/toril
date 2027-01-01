@@ -83,7 +83,7 @@ Ahead of the other two, because Phase 2 rewrites `main.ts`.
 - Produces: `atomic_write(path: impl AsRef<Path>, contents: &[u8]) -> io::Result<()>`, signature unchanged. Every existing caller gets the fix.
 - Private: `resolve_target(path: &Path) -> io::Result<PathBuf>`; `#[cfg(unix)] mode_without_group(mode: u32) -> u32`. `write_temp(dir, target, contents)` keeps its signature, because the §3.1 gate test calls it.
 
-- [ ] **Step 1: Write the failing tests** (all `#[cfg(unix)]`). `mode(p)` returns `permissions().mode() & 0o7777`.
+- [x] **Step 1: Write the failing tests** (all `#[cfg(unix)]`). `mode(p)` returns `permissions().mode() & 0o7777`.
 
 ```rust
 #[test] fn keeps_private_and_executable_modes()
@@ -108,18 +108,20 @@ Ahead of the other two, because Phase 2 rewrites `main.ts`.
 }
 ```
 
-- [ ] **Step 2:** Run `cargo test -p fsatomic`. Expected: it fails to compile (`mode_without_group`). Add a stub; the mode and link tests then fail.
-- [ ] **Step 3: Implement `resolve_target`.** Follow links with `symlink_metadata` and `read_link`, joining relative links to the link's own folder, for at most 40 hops, then return an error. Do not use `canonicalize`: it fails on a missing target, and on Windows it returns `\\?\` paths. `atomic_write` resolves first and uses the resolved path for the temp file, the rename and the folder sync.
-- [ ] **Step 4: Implement metadata in `write_temp`.** On Unix, when the target exists:
+- [x] **Step 2:** Run `cargo test -p fsatomic`. Expected: it fails to compile (`mode_without_group`). Add a stub; the mode and link tests then fail.
+- [x] **Step 3: Implement `resolve_target`.** Follow links with `symlink_metadata` and `read_link`, joining relative links to the link's own folder, for at most 40 hops, then return an error. Do not use `canonicalize`: it fails on a missing target, and on Windows it returns `\\?\` paths. `atomic_write` resolves first and uses the resolved path for the temp file, the rename and the folder sync.
+- [x] **Step 4: Implement metadata in `write_temp`.** On Unix, when the target exists:
   1. Create the temp file with `create_new` and mode `0o600`.
   2. If its owner or group differs from the original, try `fchown` to both, then to the group alone.
   3. Set the original mode *after* `fchown`, which clears special bits. If the group could not be kept, set `mode_without_group(mode)`: group bits become the "other" bits, and setuid, setgid and sticky are dropped. If only the owner could not be kept, drop setuid.
   4. Then write, flush and sync.
 
   If setting the mode fails, return the error and remove the temp file. A new file keeps today's umask default. Windows behaviour is unchanged.
-- [ ] **Step 5:** Run the tests for `fsatomic`, `snapshots`, `trashbin`, `imgasset` and `fileops`. Expected: pass, including the unmodified `interrupted_save_leaves_original_intact`.
-- [ ] **Step 6:** Document the limits in the module comment and `CLAUDE.md` §3.1: extended attributes, POSIX ACLs and hard links are not kept, a file owned by someone else becomes the saver's, and Windows ACLs are untested.
-- [ ] **Step 7:** Commit `fix(fsatomic): keep permissions and write through symlinks`.
+- [x] **Step 5:** Run the tests for `fsatomic`, `snapshots`, `trashbin`, `imgasset` and `fileops`. Expected: pass, including the unmodified `interrupted_save_leaves_original_intact`.
+- [x] **Step 6:** Document the limits in the module comment and `CLAUDE.md` §3.1: extended attributes, POSIX ACLs and hard links are not kept, a file owned by someone else becomes the saver's, and Windows ACLs are untested.
+- [x] **Step 7:** Commit `fix(fsatomic): keep permissions and write through symlinks`.
+
+**Changed while doing it (2027-01-01):** permissions are set after the text is written, not before, because writing clears setuid and setgid. Linux access lists are now copied; without that, the mode's group bits would have let the group in. A link that Linux would refuse to follow, such as one another user left in `/tmp`, is refused. If a group or list cannot be kept, nobody the original blocked gets in.
 
 ---
 
