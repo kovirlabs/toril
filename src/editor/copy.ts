@@ -43,8 +43,23 @@ export function selectionToMarkdown(ctx: Ctx, selection: Selection): string {
 function sliceToMarkdown(ctx: Ctx, slice: Slice): string {
   const md = slice.content.firstChild?.isInline
     ? inlineToMarkdown(ctx, slice.content)
-    : trimEnd(blocksToMarkdown(ctx, slice.content));
+    : trimEnd(blocksToMarkdown(ctx, innermostList(slice)));
   return md || slice.content.textBetween(0, slice.content.size, "\n\n");
+}
+
+/**
+ * A selection inside a nested list arrives wrapped in every list around it, so
+ * two inner items copied as `- - b`. Drop the wrappers that hold nothing else.
+ */
+function innermostList(slice: Slice): Fragment {
+  let { content } = slice;
+  for (let depth = Math.min(slice.openStart, slice.openEnd); depth > 2; depth -= 2) {
+    const item = content.childCount === 1 ? content.firstChild?.firstChild : null;
+    const inner = item?.type.name === "list_item" && item.childCount === 1 ? item.firstChild : null;
+    if (content.firstChild?.childCount !== 1 || !/_list$/.test(inner?.type.name ?? "")) break;
+    content = item!.content;
+  }
+  return content;
 }
 
 function trimEnd(md: string): string {

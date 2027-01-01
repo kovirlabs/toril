@@ -25,6 +25,8 @@ GitHub Release notes plus the commits that shipped in it.
   it now gives `**bold**`. Copying a whole heading keeps its `#` marks.
 - **Collapsible sections and definition lists keep their line breaks as Markdown.** When an
   `.html` document was copied or exported, a summary or term ran into the text after it.
+- **Copying items from a nested list no longer doubles the marker.** Two inner items copied
+  as `- - b`.
 
 ### Security
 - **Updated three libraries with published security advisories. Installed copies of

@@ -195,7 +195,22 @@ describe("Copy as Rich Text", () => {
   });
 });
 
+function positions(view: EditorView, type: RegExp): number[] {
+  const found: number[] = [];
+  view.state.doc.descendants((node, pos) => {
+    if (type.test(node.type.name)) found.push(pos);
+  });
+  return found;
+}
+
 describe("selections that carried the wrong markers or lost their breaks", () => {
+  it("copies inner list items without the outer marker", async () => {
+    const view = await mount("- a\n  - b\n  - c\n");
+    const [, b, c] = positions(view, /^paragraph$/);
+    select(view, TextSelection.create(view.state.doc, b + 1, c + 2));
+    expect(fire(view, "copy").get("text/plain")).toBe("- b\n- c");
+  });
+
   it("keeps a summary or a term apart from the text after it", async () => {
     const view = await mount("");
     htmlToDoc(editor!, "<details><summary>S</summary><p>body</p></details><dl><dt>t</dt><dd><p>d</p></dd></dl><p>z</p>");
