@@ -338,9 +338,9 @@ features.
 1. **Atomic saves.** Never write a file in place. Write to a temp file in the same directory,
    flush/fsync, then atomically rename over the target. A crash mid-save must never corrupt an existing
    note. (Implemented in `fsatomic`.) The swap makes a *new* file, so `fsatomic` also follows symlinks
-   to the real file and, on Unix, carries over its mode, owner and group; a group it cannot keep never
-   passes its access to another one. Not kept: extended attributes, POSIX ACLs, hard links, and
-   ownership by another user. Windows ACLs are untested.
+   to the real file and, on Unix, carries over its mode, owner and group (and on Linux its POSIX ACL); a
+   group it cannot keep never passes its access to another one. Not kept: other extended attributes,
+   macOS ACLs, hard links, and ownership by another user. Windows ACLs are untested.
 2. **Lossless round-tripping.** Source ⇄ WYSIWYG must not lose or mangle content. Maintain **one**
    canonical markdown representation; never keep two diverging buffers. All serialization goes through a
    single module (`serializer.ts`) so the conversion has exactly one source of truth.

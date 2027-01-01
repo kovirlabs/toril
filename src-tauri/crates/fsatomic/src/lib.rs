@@ -16,10 +16,11 @@
 //! old one has to be carried over by hand:
 //!
 //! - **Symlinks** are followed, and the file they lead to is the one replaced.
-//! - **Permissions, owner and group** are kept on Unix. If the group cannot be
-//!   kept, its permissions are not handed to a different group.
+//! - **Permissions, owner and group** are kept on Unix, and access lists (POSIX
+//!   ACLs) on Linux. If the group cannot be kept, its permissions are not handed
+//!   to a different group.
 //!
-//! Not kept: extended attributes, POSIX ACLs, and hard links (the other names
+//! Not kept: other extended attributes, macOS ACLs, and hard links (the other names
 //! keep the old text). A file owned by someone else becomes the saver's. On
 //! Windows a replaced file takes its folder's ACL; that is untested.
 
@@ -105,7 +106,7 @@ fn write_temp(dir: &Path, target: &Path, contents: &[u8]) -> io::Result<PathBuf>
     match file
         .write_all(contents)
         .and_then(|_| file.flush())
-        .and_then(|_| original.map_or(Ok(()), |o| copy_access(&o, &file)))
+        .and_then(|_| original.map_or(Ok(()), |o| copy_access(target, &o, &file)))
         .and_then(|_| file.sync_all())
     {
         Ok(()) => Ok(tmp),
@@ -131,9 +132,10 @@ fn create_temp(tmp: &Path, private: bool) -> io::Result<File> {
     options.open(tmp)
 }
 
-/// Give `file` the owner, group and mode of `original`, as far as allowed.
+/// Give `file` the owner, group, mode and (on Linux) access list of `target`,
+/// whose metadata is `original`, as far as allowed.
 #[cfg(unix)]
-fn copy_access(original: &fs::Metadata, file: &File) -> io::Result<()> {
+fn copy_access(target: &Path, original: &fs::Metadata, file: &File) -> io::Result<()> {
     use std::os::unix::fs::{MetadataExt, PermissionsExt, fchown};
 
     const SETUID: u32 = 0o4000;
@@ -154,6 +156,16 @@ fn copy_access(original: &fs::Metadata, file: &File) -> io::Result<()> {
     if now.uid() != uid {
         mode &= !SETUID;
     }
+    // With an access list, the group bits are the most that anyone on the list
+    // may have, and not what the group has. Without the list they would mislead.
+    #[cfg(target_os = "linux")]
+    if acl::copy(target, file, now.gid() == gid).is_err() {
+        mode &= !0o070;
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = target;
+    // Setting a list changes the mode, so look again.
+    now = file.metadata()?;
     // Some mounts give every file one fixed mode and refuse any chmod.
     if now.mode() & 0o7777 == mode {
         return Ok(());
@@ -161,8 +173,90 @@ fn copy_access(original: &fs::Metadata, file: &File) -> io::Result<()> {
     file.set_permissions(fs::Permissions::from_mode(mode))
 }
 
+/// POSIX access lists, which Linux keeps in an extended attribute. The standard
+/// library has no call for those, and this crate takes no dependencies.
+#[cfg(target_os = "linux")]
+mod acl {
+    use std::ffi::{CStr, CString, c_char, c_int, c_void};
+    use std::fs::File;
+    use std::io;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::Path;
+
+    const NAME: &CStr = c"system.posix_acl_access";
+    /// The largest value Linux allows an extended attribute to have.
+    const MAX_BYTES: usize = 64 * 1024;
+    const ENODATA: i32 = 61;
+    const EOPNOTSUPP: i32 = 95;
+
+    unsafe extern "C" {
+        fn getxattr(
+            path: *const c_char,
+            name: *const c_char,
+            value: *mut c_void,
+            size: usize,
+        ) -> isize;
+        fn fsetxattr(
+            fd: c_int,
+            name: *const c_char,
+            value: *const c_void,
+            size: usize,
+            flags: c_int,
+        ) -> c_int;
+        fn fremovexattr(fd: c_int, name: *const c_char) -> c_int;
+    }
+
+    /// Make the access list of `to` match that of `from`. If `from` has none, or
+    /// `keep` is false, clear the one `to` may have inherited from its folder.
+    pub fn copy(from: &Path, to: &File, keep: bool) -> io::Result<()> {
+        let list = if keep { read(from)? } else { None };
+        let fd = to.as_raw_fd();
+        let done = match &list {
+            // SAFETY: `fd` is open for the length of the call, NAME ends in NUL,
+            // and the pointer and length describe `list`.
+            Some(l) => unsafe { fsetxattr(fd, NAME.as_ptr(), l.as_ptr().cast(), l.len(), 0) },
+            // SAFETY: as above.
+            None => unsafe { fremovexattr(fd, NAME.as_ptr()) },
+        };
+        match (done, list) {
+            (0, _) => Ok(()),
+            (_, None) => none_if_absent(io::Error::last_os_error()).map(|_| ()),
+            (_, Some(_)) => Err(io::Error::last_os_error()),
+        }
+    }
+
+    fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
+        let path = CString::new(path.as_os_str().as_bytes())?;
+        let mut list = vec![0u8; MAX_BYTES];
+        // SAFETY: both strings end in NUL, and the kernel writes at most
+        // `list.len()` bytes into `list`.
+        let n = unsafe {
+            getxattr(
+                path.as_ptr(),
+                NAME.as_ptr(),
+                list.as_mut_ptr().cast(),
+                list.len(),
+            )
+        };
+        let Ok(n) = usize::try_from(n) else {
+            return none_if_absent(io::Error::last_os_error());
+        };
+        list.truncate(n);
+        Ok(Some(list))
+    }
+
+    /// "No list here" and "no lists on this filesystem" are answers, not errors.
+    fn none_if_absent(e: io::Error) -> io::Result<Option<Vec<u8>>> {
+        match e.raw_os_error() {
+            Some(ENODATA | EOPNOTSUPP) => Ok(None),
+            _ => Err(e),
+        }
+    }
+}
+
 #[cfg(not(unix))]
-fn copy_access(_original: &fs::Metadata, _file: &File) -> io::Result<()> {
+fn copy_access(_target: &Path, _original: &fs::Metadata, _file: &File) -> io::Result<()> {
     Ok(())
 }
 
@@ -385,6 +479,62 @@ mod tests {
             assert_eq!(mode_without_group(0o640), 0o600);
             assert_eq!(mode_without_group(0o664), 0o644);
             assert_eq!(mode_without_group(0o6755), 0o755);
+        }
+
+        /// Run `setfacl`, or say why the test cannot run here.
+        #[cfg(target_os = "linux")]
+        fn setfacl(args: &[&str], path: &Path) -> bool {
+            let ran = std::process::Command::new("setfacl")
+                .args(args)
+                .arg(path)
+                .output()
+                .is_ok_and(|o| o.status.success());
+            if !ran {
+                eprintln!("skipped: no setfacl, or no ACLs on this filesystem");
+            }
+            ran
+        }
+
+        #[cfg(target_os = "linux")]
+        fn getfacl(path: &Path) -> String {
+            let out = std::process::Command::new("getfacl")
+                .args(["-cnp"])
+                .arg(path)
+                .output()
+                .unwrap();
+            String::from_utf8(out.stdout).unwrap()
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn keeps_an_access_list() {
+            // With a list, the mode's group bits are its ceiling, not the group's
+            // own access. Copying only the mode would let the group in here.
+            let dir = TempDir::new("acl");
+            let f = dir.path("note.md");
+            fs::write(&f, b"old").unwrap();
+            if !setfacl(&["-m", "u:12345:rw,g::---,o::---"], &f) {
+                return;
+            }
+            let before = getfacl(&f);
+            assert!(before.contains("user:12345:rw-") && before.contains("group::---"));
+            atomic_write(&f, b"new").unwrap();
+            assert_eq!(getfacl(&f), before);
+        }
+
+        #[cfg(target_os = "linux")]
+        #[test]
+        fn does_not_pick_up_the_folders_access_list() {
+            let dir = TempDir::new("defacl");
+            let f = dir.path("note.md");
+            fs::write(&f, b"old").unwrap();
+            set_mode(&f, 0o640);
+            if !setfacl(&["-d", "-m", "u:12345:rw"], &dir.0) {
+                return;
+            }
+            let before = getfacl(&f);
+            atomic_write(&f, b"new").unwrap();
+            assert_eq!(getfacl(&f), before);
         }
 
         #[test]
