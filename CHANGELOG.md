@@ -23,6 +23,8 @@ GitHub Release notes plus the commits that shipped in it.
   conversion as saving, which was fixed in v1.1.2.
 - **Copying part of a line keeps its formatting.** Copying one bold word gave `bold`;
   it now gives `**bold**`. Copying a whole heading keeps its `#` marks.
+- **Collapsible sections and definition lists keep their line breaks as Markdown.** When an
+  `.html` document was copied or exported, a summary or term ran into the text after it.
 
 ### Security
 - **Updated three libraries with published security advisories. Installed copies of

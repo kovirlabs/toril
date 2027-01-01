@@ -9,6 +9,7 @@ import { AllSelection, NodeSelection, TextSelection, type Selection } from "@mil
 import type { EditorView } from "@milkdown/kit/prose/view";
 import { copyAsRichText } from "../src/editor/copy";
 import { createEditor } from "../src/editor/milkdown";
+import { htmlToDoc } from "../src/editor/html-serializer";
 import { docToMarkdown, markdownToDoc } from "../src/editor/serializer";
 
 let editor: Editor | null = null;
@@ -191,5 +192,14 @@ describe("Copy as Rich Text", () => {
     expect(copyAsRichText(editor!)).toBe("empty");
     selectText(view, "text");
     expect(copyAsRichText(editor!)).toBe("refused");
+  });
+});
+
+describe("selections that carried the wrong markers or lost their breaks", () => {
+  it("keeps a summary or a term apart from the text after it", async () => {
+    const view = await mount("");
+    htmlToDoc(editor!, "<details><summary>S</summary><p>body</p></details><dl><dt>t</dt><dd><p>d</p></dd></dl><p>z</p>");
+    select(view, new AllSelection(view.state.doc));
+    expect(fire(view, "copy").get("text/plain")).toBe("S\n\nbody\n\nt\n\nd\n\nz");
   });
 });
