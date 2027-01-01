@@ -64,9 +64,10 @@ function inlineRanges(line: string, offset: number, out: MathRange[], doubled: b
   if (!line.includes("$")) return;
   const code = codeSpans(line);
   const table = /^[ \t>]*\|/.test(line);
-  // A cell boundary or a code span ends any math: neither can be inside it.
+  // A cell boundary, a code span or the target of a link ends any math.
   const broken = (from: number, to: number): boolean =>
     code.some(([s, e]) => s < to && e > from) ||
+    /\]\((?:https?:|mailto:)/.test(line.slice(from, to)) ||
     (table && /(?:^|[^\\])(?:\\\\)*\|/.test(line.slice(from, to)));
 
   let at = nextDollar(line, 0, doubled);
@@ -86,7 +87,9 @@ function inlineRanges(line: string, offset: number, out: MathRange[], doubled: b
       run === 1
         ? /\S/.test(line[body]) && /\S/.test(line[close - 1]) && !/[\d$]/.test(line[close + 1] ?? "")
         : run === 2 && line[close + 1] === "$" && line[close + 2] !== "$";
-    if (closes && !broken(body, close)) {
+    // `\\$` reads as a backslash and a dollar. As math, it could not be written
+    // back in a way that loads the same.
+    if (closes && line[at - 1] !== "\\" && !broken(body, close)) {
       out.push({ start: offset + at, end: offset + close + run, block: false });
       at = nextDollar(line, close + run, doubled);
     } else {
@@ -175,27 +178,45 @@ export function mathRanges(md: string, doubled = false): MathRange[] {
 
 /** Take remark's escapes back out of the math in its output. */
 export function unescapeMath(md: string): string {
-  let out = "";
+  const pieces: { before: string; escaped: string; raw: string }[] = [];
   let last = 0;
-  for (const { start, end } of mathRanges(md, true)) {
+  for (const { start, end, block } of mathRanges(md, true)) {
     const lineStart = md.lastIndexOf("\n", start) + 1;
-    const inTable = /^[ \t>]*\|/.test(md.slice(lineStart, start));
-    const raw = md.slice(start, end).replace(
+    const inTable = /^[ \t>]*\|/.test(md.slice(lineStart, Math.min(start, lineStart + 200)));
+    const escaped = md.slice(start, end);
+    const raw = escaped.replace(
       // In a table `\|` is how a cell holds a pipe. A `\|` in the text itself
       // arrives as `\\\|`, and one backslash does for both.
       inTable ? /\\\\(\\\|)|\\([!-/:-@[-`{}~])/g : /\\([!-/:-@[-`{-~])/g,
-      (_, a: string, b?: string) => (typeof b === "string" ? b : a),
+      (match: string, a: string, b: string | number | undefined, offset: number | string) => {
+        const at = typeof offset === "number" ? offset : Number(b);
+        const char = typeof b === "string" ? b : a;
+        // Only a block on its own is read line by line as math. In any other, an
+        // unescaped `=` or `+` at the start of a line makes a heading or a list.
+        if (!block && /[-+*=#>]/.test(char)) {
+          const line = escaped.lastIndexOf("\n", at);
+          if (line !== -1 && /^[ \t>]*$/.test(escaped.slice(line + 1, at))) return match;
+        }
+        return char;
+      },
     );
-    // Keep the escapes if the result would not be read as the same math. The
-    // line's own prefix matters: a block in a quote only continues in that quote.
-    const prefix = md.slice(lineStart, start);
-    const holds = mathRanges(prefix + raw).some(
-      (range) => range.start === prefix.length && range.end === prefix.length + raw.length,
-    );
-    out += md.slice(last, start) + (holds ? raw : md.slice(start, end));
+    pieces.push({ before: md.slice(last, start), escaped, raw });
     last = end;
   }
-  return out + md.slice(last);
+  if (pieces.length === 0) return md;
+
+  const tail = md.slice(last);
+  const unescaped = pieces.map((p) => p.before + p.raw).join("") + tail;
+  // Keep the escapes of any span that would not be read back as the same math.
+  const read = new Map(mathRanges(unescaped).map(({ start, end }) => [start, end]));
+  let at = 0;
+  let out = "";
+  for (const { before, escaped, raw } of pieces) {
+    const start = at + before.length;
+    at = start + raw.length;
+    out += before + (read.get(start) === at ? raw : escaped);
+  }
+  return out + tail;
 }
 
 // ---- Parsing ---------------------------------------------------------------
@@ -296,7 +317,11 @@ function mathAsText(this: Processor): void {
   this.parser = function (document, file) {
     source = String(document).replace(/^\uFEFF/, "");
     ranges = new Map(mathRanges(source).map((range) => [range.start, range]));
-    return parse.call(this, document, file);
+    const tree = parse.call(this, document, file);
+    // Here and not in a later step: once emoji are nodes, an address holding one
+    // no longer looks like plain text.
+    unlinkInMath(tree as MdNode);
+    return tree;
   };
 }
 
@@ -322,10 +347,14 @@ function unlinkInMath(tree: MdNode): void {
   if (!tree.children.some((child) => bareAddress(child) !== null)) return;
 
   const parts = tree.children.map(
-    (child) => bareAddress(child) ?? (child.type === "text" ? (child as Literal).value : "\uFFFC"),
+    (child) =>
+      bareAddress(child) ??
+      (child.type === "text" ? (child as Literal).value : "\uFFFC"),
   );
   const joined = parts.join("");
-  const ranges = mathRanges(joined).filter(({ start, end }) => PUNCT_ESCAPE.test(joined.slice(start, end)));
+  const ranges = mathRanges(joined).filter(
+    ({ start, end, block }) => block || PUNCT_ESCAPE.test(joined.slice(start, end)),
+  );
   const out: MdNode[] = [];
   let at = 0;
   tree.children.forEach((child, i) => {
@@ -341,6 +370,5 @@ function unlinkInMath(tree: MdNode): void {
 }
 
 const remarkMath = $remark("remarkMathAsText", () => mathAsText as never);
-const remarkMathUnlink = $remark("remarkMathUnlink", () => () => unlinkInMath);
 
-export const useMath = (editor: Editor): Editor => editor.use(remarkMath).use(remarkMathUnlink);
+export const useMath = (editor: Editor): Editor => editor.use(remarkMath);

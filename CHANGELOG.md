@@ -40,8 +40,13 @@ GitHub Release notes plus the commits that shipped in it.
 ### Fixed
 - **Saving a note no longer damages LaTeX math.** When you edited a note and saved it, math
   anywhere in that note could lose characters: `$\{1, 2\}$` became `${1, 2}$`, `50\%` became
-  `50%`, and a line starting with `+` in a `$$` block could become `-`. Math is now saved as
-  you wrote it. Toril still shows it as text rather than drawing it.
+  `50%`, and a line starting with `+` in a `$$` block could become `-`. Toril now keeps
+  them. It still shows math as text rather than drawing it, and indentation inside a `$$`
+  block is still removed, which does not change the formula.
+
+  Two cases are not covered yet: a `$…$` formula split over two lines, and a `$$` block with
+  text directly above or below it that has a line starting with `+` or `-`. Leave a blank
+  line around `$$` blocks to be safe.
 
   Toril cannot tell which characters an earlier version removed. If a note with math looks
   wrong, the **History** panel may still hold the copy from before that save.
