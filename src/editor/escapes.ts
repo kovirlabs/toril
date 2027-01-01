@@ -21,7 +21,7 @@
 import { mathRanges } from "./math";
 
 /** One removable piece of the serializer's output: the indices to delete. */
-interface Candidate {
+export interface Candidate {
   readonly drop: readonly number[];
 }
 
@@ -37,7 +37,7 @@ const ASCII_PUNCT = /[!-/:-@[-`{-~]/;
 // `<https://…>`, `<mailto:…>`, `<www.…>` and `<a@b.c>` — the forms remark emits
 // for a link whose text equals its URL. Removing both brackets yields the bare
 // form Obsidian writes; GFM's autolink-literal parse decides if that holds.
-const AUTOLINK = /<((?:https?:\/\/|mailto:|www\.)[^\s<>]+|[^\s@<>]+@[^\s@<>]+\.[^\s<>]+)>/g;
+export const AUTOLINK = /<((?:https?:\/\/|mailto:|www\.)[^\s<>]+|[^\s@<>]+@[^\s@<>]+\.[^\s<>]+)>/g;
 
 // A fence opener/closer, allowing for blockquote and list-item prefixes.
 export const FENCE = /^[ \t>]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})/;
@@ -144,8 +144,12 @@ function apply(md: string, candidates: readonly Candidate[], chosen: Iterable<nu
  * both slip through. Groups are bisected on failure; once `budget` parses are
  * spent, everything still unverified keeps its escape, which is always safe.
  */
-function search(md: string, same: (candidate: string) => boolean, budget: number): string {
-  const candidates = findCandidates(md);
+export function removeVerified(
+  md: string,
+  candidates: readonly Candidate[],
+  same: (candidate: string) => boolean,
+  budget = MAX_PARSES,
+): string {
   if (candidates.length === 0) return md;
 
   const accepted: number[] = [];
@@ -235,7 +239,7 @@ export function minimizeEscapes(md: string, same: (candidate: string, reference:
   const blocks = splitBlocks(md).map((block) => {
     const hit = blockCache.get(block);
     if (hit !== undefined) return hit;
-    const minimized = search(block, (c) => same(c, block), BLOCK_PARSES);
+    const minimized = removeVerified(block, findCandidates(block), (c) => same(c, block), BLOCK_PARSES);
     if (blockCache.size >= BLOCK_CACHE_MAX) blockCache.clear();
     blockCache.set(block, minimized);
     return minimized;
@@ -248,5 +252,5 @@ export function minimizeEscapes(md: string, same: (candidate: string, reference:
   } catch {
     // fall through to the whole-document search
   }
-  return search(md, (c) => same(c, md), MAX_PARSES);
+  return removeVerified(md, findCandidates(md), (c) => same(c, md));
 }
