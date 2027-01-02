@@ -12,7 +12,9 @@ import type { Ctx } from "@milkdown/kit/ctx";
 import type { Node } from "@milkdown/kit/prose/model";
 import { replaceAll } from "@milkdown/kit/utils";
 import { minimizeEscapes } from "./escapes";
+import { joinFrontMatter, splitFrontMatter } from "./frontmatter";
 import { unescapeMath } from "./math";
+import { repairBody } from "./repair";
 
 /**
  * Serialize the editor's current document to canonical markdown.
@@ -66,4 +68,17 @@ export function nodeToMarkdown(ctx: Ctx, live: Node): string {
 /** Replace the editor's entire document with the result of parsing `markdown`. */
 export function markdownToDoc(editor: Editor, markdown: string): void {
   editor.action(replaceAll(markdown));
+}
+
+/**
+ * `file` with the Obsidian syntax that Toril before v1.1.2 escaped put back, or
+ * `file` itself if there is nothing to repair. Front matter is not touched, and
+ * neither is the open document.
+ */
+export function repairNote(editor: Editor, file: string): string {
+  const split = splitFrontMatter(file);
+  const parser = editor.ctx.get(parserCtx);
+  let before: Node | null = null;
+  const body = repairBody(split.body, (candidate) => parser(candidate).eq((before ??= parser(split.body))));
+  return body === split.body ? file : joinFrontMatter({ ...split, body });
 }

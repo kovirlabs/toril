@@ -390,6 +390,7 @@ toril/
 │   │   ├── serializer.ts      # the ONE markdown <-> doc converter (§3.2)
 │   │   ├── escapes.ts         # proof-checked escape minimization, used only by serializer.ts
 │   │   ├── math.ts            # keeps LaTeX math as written; does not render it (§0)
+│   │   ├── repair.ts          # which characters in a note are pre-v1.1.2 damage (§5, H1)
 │   │   ├── emoji.ts           # the ONE emoji stack: upstream + ©/®/™ kept as text (§6)
 │   │   ├── html-serializer.ts # the ONE HTML <-> doc converter (§3.2/§3.3)
 │   │   └── html-constructs.ts # richer HTML-only schema: callout/details/dl/mark/sub/sup (§6)
@@ -405,6 +406,7 @@ toril/
 │   │   ├── statusbar.ts       # word/char count + reading time + cursor
 │   │   ├── search.ts          # Find & Replace (decoration plugin + bar)
 │   │   ├── searchpanel.ts     # vault search: the rail's third tab (§5, ROADMAP II.6)
+│   │   ├── repair.ts          # File → Repair Damaged Notes… dialog (§5, H1)
 │   │   ├── conflictbar.ts     # non-blocking per-tab conflict banner (§5)
 │   │   └── secrets.ts         # API key dialog — write-only, cannot display a key (§5)
 │   ├── export/html.ts         # standalone HTML-document builder (§7)
@@ -444,6 +446,7 @@ toril/
         │   ├── export.rs      # markdown_to_html + export_html; export_rtf (all-Rust)
         │   ├── images.rs      # save_clipboard_image (imgasset)
         │   ├── search.rs      # index_vault / search_vault / index_paths — ROADMAP II.6
+        │   ├── repair.rs      # find_repair_candidates / repair_note — ROADMAP H1
         │   ├── sync.rs        # merge_external / write_conflict_copy (§5)
         │   └── secrets.rs     # API key commands — no getter, by design (§5)
         └── settings.rs        # persisted prefs (theme, last folder, open files, sidebar_visible)
@@ -494,6 +497,8 @@ frontend never touches the filesystem directly; it asks via `invoke()`.
 | `index_vault` | `path` | `IndexStats` | Read every note in `path` into the **in-memory** search index, replacing what was there (`crates/vaultsearch`, ROADMAP II.6). The one slow call in this group — it reads the whole vault — so the frontend runs it after the first paint, not in front of it. Returns `{ files, bytes, skipped }`: `bytes` is what the in-memory design costs, and `skipped` names every file deliberately not indexed (too large, not UTF-8, unreadable) rather than dropping it silently |
 | `search_vault` | `args` | `SearchResults` | Search the indexed folder. `args` carries the pattern and three flags (`caseSensitive`, `wholeWord`, `regex`) and **nothing else — the result caps are the backend's**, so a search box cannot ask for a million rows. A malformed regular expression is an ordinary error carrying the engine's message. Lines come back **pre-split into matched/unmatched runs, never as offsets**: Rust counts bytes and JS counts UTF-16 code units, so an offset crossing this boundary is a chance to highlight half a character |
 | `index_paths` | `paths` | `IndexStats` | Bring `paths` up to date after a `workspace:change`. Each is resolved against **disk**, not trusted from the event: a file is re-read, a directory is walked (the landing half of a folder rename arrives as one event naming the folder and nothing inside it), and a path that is gone takes its **whole subtree** out — a vanished path gives no way to tell whether it was one note or the folder that held a hundred |
+| `find_repair_candidates` | `folder` | `{ paths, skipped }` | Re-reads the open folder into the index and lists the notes that *might* hold pre-v1.1.2 damage. Runs off the main thread. The frontend's `repairNote` decides which do |
+| `repair_note` | `path, expected, content` | `bool` | Stricter than `save_file`: the path must be an indexed note inside the open folder and not a link; the current text must reach version history **first**, or nothing is written; and `fsatomic::write_if_unchanged` writes only while the file still holds `expected` (`false` otherwise). A very small gap remains between that check and the rename. Phase 1's `docstore` takes this over |
 
 > **There is deliberately no `get_api_key`, and there must never be one.**
 > `keystore::SecretStore::get` exists so Rust-side provider calls (Movement IV) can use a key;
@@ -564,6 +569,16 @@ frontend never touches the filesystem directly; it asks via `invoke()`.
 > (`SearchBar.openWith`), never a line number: there is no line to jump to in a
 > WYSIWYG surface, and mapping a line of markdown source onto a ProseMirror position
 > would be a second, divergent parse of the same file (§3.2).
+>
+> **Repairing damaged notes (ROADMAP H1).** File → Repair Damaged Notes… is the one action that
+> writes to many notes, and it is never automatic. `src/editor/repair.ts` marks the spans that
+> look like damage and `repairNote` (`serializer.ts`) keeps a change only if the note still parses
+> to the same document. It **edits the original text and never re-serializes it**, so a repaired
+> note is not also reformatted. A span is repaired whole or not at all. Left alone on purpose:
+> prose escapes such as `snake\_case` (they look the same), anything in math (`\_` may be real
+> LaTeX) and `\[\[Note\]\]` (the old version never escaped the closer, so a person did), and a span with a
+> bare `_` (the old version escaped them all). Not repaired: custom task markers such as `- \[/]`,
+> inline footnotes `^\[…]`, and Dataview and Templater syntax.
 >
 > **Sidebar file operations (Movement II.12).** `crates/fileops` holds the rules —
 > name validation, vault containment, refusing to clobber — and `commands/entries.rs`
@@ -854,6 +869,11 @@ Phases 0–3 are complete and Phase 4 (polish) is in progress; the shipped detai
   answer never overwriting a newer one, a bad pattern rendering in place of results, and that
   a note's own text can never become markup (§3.3 — this is the one place vault content
   reaches the DOM outside the editor's sanitize path).
+- **Repair:** `tests/repair.test.ts` (each damaged form comes back exactly, look-alikes and every
+  other byte stay, and 200 random mixes only lose characters and parse the same),
+  `tests/repair-dialog.test.ts` (nothing is written before the button; unsaved, changed and failed
+  notes are reported and the rest continue; Undo never overwrites a later change), and
+  `commands/repair.rs` (no history, no write). That last one is in the app crate, so not in CI.
 - **Emoji / symbols:** `tests/emoji.test.ts` + `trademarkSymbols`/`symbolsBesideEmoji` in the
   round-trip `preserved` class — ©/®/™ parse as text, load into a *mounted* view, and save
   byte-exact, while the emoji-presentation forms (©️ ®️ ™️) stay image emoji. Red before the fix.

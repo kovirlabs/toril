@@ -110,6 +110,8 @@ pub fn run() {
             commands::search::index_vault,
             commands::search::search_vault,
             commands::search::index_paths,
+            commands::repair::find_repair_candidates,
+            commands::repair::repair_note,
             // No `get_api_key` here — by design, not by omission. A stored key
             // must never cross into the webview; see commands/secrets.rs.
             commands::secrets::set_api_key,

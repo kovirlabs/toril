@@ -439,6 +439,26 @@ impl Index {
         gone.len()
     }
 
+    /// Every note whose text holds at least one of `needles`, in path order.
+    pub fn paths_containing_any(&self, needles: &[&str]) -> Vec<PathBuf> {
+        self.docs
+            .iter()
+            .filter(|(_, text)| needles.iter().any(|n| text.contains(n)))
+            .map(|(path, _)| path.clone())
+            .collect()
+    }
+
+    /// Whether a change offered for the notes in this folder may be written to
+    /// `path`: a note in the index, still inside the folder, and not reached
+    /// through a link. The path comes from the webview (§3.3).
+    pub fn allows_write(&self, path: &Path) -> bool {
+        self.docs.contains_key(path)
+            && self.contains(path)
+            && self
+                .position(path)
+                .is_some_and(|r| vaultscan::lists_note(&r))
+    }
+
     /// Files held.
     pub fn len(&self) -> usize {
         self.docs.len()
@@ -1359,5 +1379,59 @@ mod tests {
     fn bytes_reports_what_the_in_memory_choice_costs() {
         let index = index_of(&[("/v/a.md", "12345"), ("/v/b.md", "678")]);
         assert_eq!(index.bytes(), 8);
+    }
+
+    #[test]
+    fn finds_the_notes_holding_any_of_several_texts() {
+        let dir = TempDir::new();
+        fs::create_dir_all(dir.0.join(".trash/1")).unwrap();
+        fs::write(dir.0.join("b.md"), r"see \[\[x]]").unwrap();
+        fs::write(dir.0.join("a.md"), r"#my\_tag").unwrap();
+        fs::write(dir.0.join("clean.md"), "[[x]]").unwrap();
+        fs::write(dir.0.join(".trash/1/gone.md"), r"\[").unwrap();
+        let index = Index::load(&dir.0).unwrap();
+        assert_eq!(
+            index.paths_containing_any(&[r"\[", r"\_"]),
+            [dir.0.join("a.md"), dir.0.join("b.md")]
+        );
+        assert!(Index::new().paths_containing_any(&[r"\["]).is_empty());
+    }
+
+    #[test]
+    fn only_an_indexed_note_may_be_written() {
+        let dir = TempDir::new();
+        let outside = TempDir::new();
+        fs::write(dir.0.join("a.md"), "x").unwrap();
+        fs::write(dir.0.join("a.txt"), "x").unwrap();
+        fs::write(outside.0.join("o.md"), "x").unwrap();
+        let index = Index::load(&dir.0).unwrap();
+        assert!(index.allows_write(&dir.0.join("a.md")));
+        assert!(!index.allows_write(&dir.0.join("a.txt")));
+        assert!(!index.allows_write(&dir.0.join("new.md")));
+        assert!(!index.allows_write(&outside.0.join("o.md")));
+        let dotdot = dir
+            .0
+            .join("..")
+            .join(outside.0.file_name().unwrap())
+            .join("o.md");
+        assert!(!index.allows_write(&dotdot));
+        assert!(!Index::new().allows_write(&dir.0.join("a.md")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_note_is_neither_listed_nor_writable() {
+        let dir = TempDir::new();
+        let outside = TempDir::new();
+        fs::write(outside.0.join("o.md"), r"\[").unwrap();
+        fs::write(dir.0.join("was.md"), r"\[").unwrap();
+        std::os::unix::fs::symlink(outside.0.join("o.md"), dir.0.join("link.md")).unwrap();
+        let index = Index::load(&dir.0).unwrap();
+        assert_eq!(index.paths_containing_any(&[r"\["]), [dir.0.join("was.md")]);
+        assert!(!index.allows_write(&dir.0.join("link.md")));
+        // Turned into a link after it was indexed.
+        fs::remove_file(dir.0.join("was.md")).unwrap();
+        std::os::unix::fs::symlink(outside.0.join("o.md"), dir.0.join("was.md")).unwrap();
+        assert!(!index.allows_write(&dir.0.join("was.md")));
     }
 }

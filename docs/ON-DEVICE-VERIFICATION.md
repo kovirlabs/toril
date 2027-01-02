@@ -291,6 +291,18 @@ rich text field standing in for Word and Teams. WebView2 and WebKitGTK are still
 
 ---
 
+## I. Repairing damaged notes (`feat/repair-escaped-syntax`, 2027-01-01)
+
+Checked headless only, against the harness. Use a **copy** of a real vault.
+
+- [ ] **I1 — The list is right.** File → Repair Damaged Notes… on a vault that Toril before
+      v1.1.2 has saved to. Read the changes: each one should turn broken syntax back.
+- [ ] **I2 — Obsidian agrees.** Repair, open the copy in Obsidian, and check that the links,
+      embeds and callouts work. Notes that were not listed have an unchanged modified time.
+- [ ] **I3 — Undo.** It puts every note back, and version history holds the old text too.
+- [ ] **I4 — An open note.** With a listed note open and unedited, it shows the repaired text
+      and is not marked as edited. With unsaved edits, it is left out and named.
+
 ## B. Standing items (pre-existing, not from this branch)
 
 - [ ] **B1 — HTML as a first-class format.** Open a real AI-authored `.html` artifact,

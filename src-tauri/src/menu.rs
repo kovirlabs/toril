@@ -163,6 +163,9 @@ fn build_with_recent<R: Runtime>(app: &AppHandle<R>, recent: &[String]) -> tauri
         .build(app)?;
     let export_rtf = MenuItemBuilder::with_id("menu_export_rtf", "Export &RTF…").build(app)?;
 
+    let repair =
+        MenuItemBuilder::with_id("menu_repair_notes", "Repair &Damaged Notes…").build(app)?;
+
     // Open Recent. Built even when empty, carrying a single disabled "No recent
     // files" row: a submenu that vanishes on a fresh install teaches the user it
     // is not there, and a disabled row that explains itself is a smaller
@@ -199,6 +202,8 @@ fn build_with_recent<R: Runtime>(app: &AppHandle<R>, recent: &[String]) -> tauri
         .separator()
         .item(&export_html)
         .item(&export_rtf)
+        .separator()
+        .item(&repair)
         .separator()
         // No "API Keys…" item: the secret store (`crates/keystore` + the
         // `*_api_key` commands) is built and gated, but nothing consumes a key

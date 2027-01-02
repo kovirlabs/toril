@@ -606,7 +606,7 @@ reads. None is glamorous; all of them are what a heavy daily user hits first.
   - *Open:* the limits in CLAUDE.md §0. An address holding `\$` and an emoji, right after a
     dollar, still grows on every save, like the `\` in an address noted under H0.
 
-- [ ] **H1. `feat/repair-escaped-syntax`** — a vault-wide, **explicit** action that finds
+- [x] **H1. `feat/repair-escaped-syntax`** — a vault-wide, **explicit** action that finds
   notes damaged by pre-H0 saves (`\[\[`, `!\[\[`, `> \[!`) and repairs them. It shows the
   list and per-file diff first, snapshots every file before writing, and writes atomically.
   Never automatic (§3: no unrequested rewrites). Opening and saving a note in Toril already
@@ -614,6 +614,8 @@ reads. None is glamorous; all of them are what a heavy daily user hits first.
   nobody reopens.
   - *Touches:* reuse `vaultsearch` for the scan; `snapshots` + `fsatomic` for the write.
   - *Gate:* repair is idempotent; a note with no damage is byte-untouched.
+  - *Built (2027-01-01):* File → Repair Damaged Notes…; see CLAUDE.md §5. Ordinary prose
+    escapes (`snake\_case`) and math are deliberately left alone. *Open:* on-device section I.
 
 - [ ] **H2. `fix/save-compare-and-swap`** — close the documented TOCTOU (CLAUDE.md §5,
   "Known limit of the guarantee"): `save_file` takes the expected base hash and refuses

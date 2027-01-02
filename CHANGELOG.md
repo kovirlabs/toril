@@ -11,6 +11,17 @@ GitHub Release notes plus the commits that shipped in it.
 
 ## [Unreleased]
 
+### Added
+- **Repair notes damaged by earlier versions.** Before v1.1.2, saving a note could turn
+  `[[My_note]]` into `\[\[My\_note]]`, which Obsidian shows as plain text. **File → Repair
+  Damaged Notes…** finds such links, embeds, callouts, tags, highlights and block IDs in the
+  open folder and shows every change first. Nothing is written until you press the button, only
+  the notes you leave ticked are changed, and you can undo it. The old text is also kept in
+  version history.
+
+  Notes with unsaved edits are left out. Math that lost its backslashes cannot be repaired, and
+  custom task markers (`- \[/]`) and inline footnotes (`^\[…]`) are not covered.
+
 ## [v1.2.0] — 2027-01-01
 
 Search every note in a folder, copy plain Markdown, and several fixes for ways Toril could
